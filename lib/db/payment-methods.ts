@@ -34,11 +34,16 @@ import { CASH_METHOD_NAME } from "../validation/paid-with.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** What a brand-new centre starts with (R1). Pickers list oldest first. */
+/** What a brand-new centre starts with (R1), in this order. */
 export const DEFAULT_PAYMENT_METHOD_NAMES = [CASH_METHOD_NAME, "InstaPay", "Vodafone Cash"] as const;
 
-/** Picker order: oldest first, so a centre's first method is the preselected one. */
+/**
+ * The branch's own order (UP1, D-UP1-4): as Settings → Payment methods shows it,
+ * then whatever was added since, oldest first (Postgres puts a null last). The
+ * first is what every money form starts on.
+ */
 export const PAYMENT_METHOD_ORDER: Prisma.CenterPaymentMethodOrderByWithRelationInput[] = [
+  { position: "asc" },
   { createdAt: "asc" },
   { id: "asc" },
 ];
@@ -196,6 +201,35 @@ export async function renamePaymentMethod(
   if (await nameTaken(db, centerId, name, id)) return { ok: false, error: "duplicateName" };
   const after = await db.centerPaymentMethod.update({ where: { id: before.id }, data: { name } });
   return { ok: true, before, after };
+}
+
+/**
+ * One step up or down in the branch's own order (UP1, D-UP1-4), among the active
+ * ones: an inactive one is in no picker, so it holds no place. The whole branch is
+ * numbered under the same lock, so two people moving at once both count. At the
+ * end of the list already: nothing changes.
+ */
+export function movePaymentMethod(
+  prisma: PrismaClient,
+  centerId: string,
+  id: string,
+  direction: "up" | "down",
+): Promise<{ ok: true; from: number; to: number } | { ok: false; error: "notFound" }> {
+  return prisma.$transaction(async (tx) => {
+    await lockCenterMethods(tx, centerId);
+    const rows = await tx.centerPaymentMethod.findMany({ where: { centerId }, orderBy: PAYMENT_METHOD_ORDER, select: { id: true, active: true } });
+    const active = rows.filter((row) => row.active);
+    const from = active.findIndex((row) => row.id === id);
+    if (from < 0) return { ok: false, error: "notFound" };
+    const to = Math.min(active.length - 1, Math.max(0, from + (direction === "up" ? -1 : 1)));
+    if (to === from) return { ok: true, from: from + 1, to: to + 1 };
+    const [moved] = active.splice(from, 1);
+    active.splice(to, 0, moved);
+    for (const [position, row] of [...active, ...rows.filter((other) => !other.active)].entries()) {
+      await tx.centerPaymentMethod.updateMany({ where: { centerId, id: row.id }, data: { position } });
+    }
+    return { ok: true, from: from + 1, to: to + 1 };
+  });
 }
 
 /** Activates or deactivates; refuses to deactivate the last active method. */

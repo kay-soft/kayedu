@@ -8,11 +8,12 @@ import {
   declineReservationAction,
 } from "@/app/[locale]/(center)/approvals/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { IDLE_APPROVALS_STATE } from "@/lib/validation/approvals";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 
 export function ReservationActions({ id }: { id: string }) {
   const t = useTranslations("Approvals");
@@ -20,7 +21,10 @@ export function ReservationActions({ id }: { id: string }) {
   const locale = useLocale();
 
   const [approveState, approveAction] = useGuardedActionState(approveReservationAction, IDLE_APPROVALS_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(approveState, { success: () => tToast("requestApproved") });
   const [declineState, declineAction] = useGuardedActionState(declineReservationAction, IDLE_APPROVALS_STATE);
+  useActionFeedback(declineState, { success: () => tToast("requestDeclined") });
 
   if (approveState.status === "approved") {
     return <Badge variant="success">{t("reservations.approved")}</Badge>;
@@ -29,13 +33,14 @@ export function ReservationActions({ id }: { id: string }) {
     return <Badge variant="danger">{t("reservations.declined")}</Badge>;
   }
 
-  const error = approveState.error ?? declineState.error;
+  const answer = newestAnswer(approveState, declineState);
+  const error = answer.error;
   // F6: "sessionFull" names the first full session's date.
   const errorDate = approveState.errorDate;
 
   return (
     <div className="flex flex-col items-stretch gap-2 lg:items-end">
-      {error ? <FormMessage className="text-xs">{errorDate ? tErrors(error, { date: errorDate }) : tErrors(error)}</FormMessage> : null}
+      {error ? <AnswerMessage answer={answer} className="text-xs">{errorDate ? tErrors(error, { date: errorDate }) : tErrors(error)}</AnswerMessage> : null}
       <div className="grid grid-cols-2 gap-2 lg:w-64">
         {/* A decline is final — it asks first (docs/04 §14.6). */}
         <ConfirmAction

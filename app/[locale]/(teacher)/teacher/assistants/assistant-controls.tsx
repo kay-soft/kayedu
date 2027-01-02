@@ -14,6 +14,7 @@ import { AssistantCodeReveal } from "@/components/assistants/assistant-code-reve
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -162,7 +163,7 @@ function InviteAssistantDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     >
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         {state.fieldErrors?.preset ? <FormMessage>{tErrors(state.fieldErrors.preset)}</FormMessage> : null}
         <PresetTiles value={preset} onChange={setPreset} />
         <p className="text-xs text-text-muted">{t("expiryNote")}</p>
@@ -305,7 +306,7 @@ function EditPermissionsDialog({
       }}
     >
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <Field id={`preset-${linkId}`} label={t("presetLabel")} hint={t("presetHint")}>
           <Select
             id={`preset-${linkId}`}

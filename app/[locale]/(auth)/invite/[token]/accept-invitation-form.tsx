@@ -8,7 +8,7 @@ import {
   type AuthFormState,
 } from "@/app/[locale]/(auth)/actions";
 import { useAcceptedInvitation } from "@/app/[locale]/(auth)/invite/use-accepted-invitation";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Spinner } from "@/components/ui/spinner";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -55,7 +55,7 @@ export function AcceptInvitationForm({ token }: { token: string }) {
 
   // Reopened after it was accepted: say so — there is nothing to retry.
   if (state.error === "inviteAlreadyAccepted") {
-    return <FormMessage tone="warning">{tErrors(state.error)}</FormMessage>;
+    return <AnswerMessage answer={state} tone="warning">{tErrors(state.error)}</AnswerMessage>;
   }
 
   return (
@@ -63,7 +63,7 @@ export function AcceptInvitationForm({ token }: { token: string }) {
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="token" value={token} />
 
-      <FormMessage>{tErrors(state.error)}</FormMessage>
+      <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
 
       <SubmitButton className="w-full">{t("accept")}</SubmitButton>
     </form>

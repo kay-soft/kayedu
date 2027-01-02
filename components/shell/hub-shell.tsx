@@ -11,9 +11,11 @@ import { ExperienceSwitcher } from "@/components/shell/experience-switcher";
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { NotificationBell } from "@/components/shell/notification-bell";
 import { UserMenu } from "@/components/shell/user-menu";
+import { listExperiences } from "@/lib/auth/tenant";
 import { DraftOwner } from "@/lib/client/form-draft";
 import { Link } from "@/lib/i18n/navigation";
 import { ACCOUNT_HUB_HINT, ROUTES } from "@/lib/routes";
+import { hasFullscreenButtonOnHub } from "@/lib/ui/fullscreen";
 
 /**
  * The neutral shell for pages opened from the branch hub (U1, docs/04 §5): the
@@ -35,10 +37,11 @@ export async function HubShell({
   unreadNotifications: number;
   children: ReactNode;
 }) {
-  const [t, experiences] = await Promise.all([
+  const [t, experiences, kinds] = await Promise.all([
     getTranslations("Shell"),
     // The hub is no experience of its own, so nothing is current here.
     shellExperiences(userId, null),
+    listExperiences(userId),
   ]);
 
   return (
@@ -52,7 +55,7 @@ export async function HubShell({
           <div className="content-edge-end ms-auto flex items-center sm:gap-2">
             <LocaleToggle />
             <ThemeToggle />
-            <FullscreenToggle />
+            {hasFullscreenButtonOnHub(kinds.map((entry) => entry.kind)) ? <FullscreenToggle /> : null}
             <NotificationBell unread={unreadNotifications} from={ACCOUNT_HUB_HINT} />
             {experiences ? <ExperienceSwitcher data={experiences} /> : null}
             <UserMenu user={user} experience={ACCOUNT_HUB_HINT} />

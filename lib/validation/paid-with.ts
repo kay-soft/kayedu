@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 // Relative imports on purpose — the gates read these schemas outside Next.
-import { catalogNameKey } from "../catalog.ts";
 import { MAX_PAID_WITH_PARTS, parseEgpToPiastres, type PaidWithInput } from "../money.ts";
 
 /**
@@ -64,13 +63,11 @@ export function paidWithValue(rows: readonly { method: string; amount: string | 
 export const CASH_METHOD_NAME = "Cash";
 
 /**
- * The method a money-**out** form starts on (D-BUG1-4): Cash when the branch has
- * an active method of that name, else its first one (a renamed Cash is still the
- * oldest, so still the first). `methods` is the picker's own list. A default
- * only: the person sees it and may change it, and the server never falls back
- * to it.
+ * The method a money form starts on: the first of the branch's own list, every
+ * time (UP1, D-UP1-4 — before, Cash by name for money out, and the last one used
+ * at the desk). `methods` is the picker's own list. A default only: the person
+ * sees it and may change it, and the server never falls back to it.
  */
-export function defaultPayoutMethodId(methods: readonly { id: string; name: string }[]): string {
-  const cash = catalogNameKey(CASH_METHOD_NAME);
-  return (methods.find((method) => catalogNameKey(method.name) === cash) ?? methods[0])?.id ?? "";
+export function defaultPayoutMethodId(methods: readonly { id: string }[]): string {
+  return methods[0]?.id ?? "";
 }

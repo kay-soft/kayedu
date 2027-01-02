@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/workspaces/join-link-actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { AnchorButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
@@ -178,7 +179,7 @@ export function JoinLinkCard({
       ) : (
         <p className="text-xs text-text-muted">{t(`closed.${kind}`)}</p>
       )}
-      {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
 
       {links.length > 0 ? (
         <div className="flex flex-col gap-2">

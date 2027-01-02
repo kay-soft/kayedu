@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import type { ZodType } from "zod";
 
+import { focusFirstError } from "@/lib/ui/first-error";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 
 /**
@@ -39,9 +40,7 @@ export function useClientValidation(schema: ZodType) {
       }
       setErrors(found);
       // After the errors render: the first invalid field takes focus.
-      requestAnimationFrame(() => {
-        form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-      });
+      requestAnimationFrame(() => void focusFirstError(form));
       return false;
     },
     [schema],

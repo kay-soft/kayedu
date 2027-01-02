@@ -119,6 +119,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "TeacherAssessments",
     "TeacherRequests",
     "TeacherScope",
+    "Toasts",
     "Workbooks",
     "WorkspaceSession",
     "Workspaces.errors",
@@ -178,7 +179,6 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "NotebookHomework.give",
     "NotebookHomework.marks",
     "Notifications",
-    "ParentPortal.consent",
     "Roles",
   ],
   print: [
@@ -191,6 +191,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Revisions.filters",
     "StudentActions.join",
     "StudentDiscover",
+    "Toasts",
   ],
   restricted: [
     "Account.errors",
@@ -199,6 +200,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Auth.fields",
     "Auth.forcedPassword",
     "Legal",
+    "Toasts",
   ],
   student: [
     "Account.errors",
@@ -335,6 +337,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Roles",
     "StudentProfile",
     "Students.fields",
+    "Toasts",
     "YearEnd",
   ],
   centerApprovals: [
@@ -356,6 +359,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Sessions.newSession",
     "Sessions.paidStudents",
     "Teachers",
+    "Toasts",
   ],
   centerClasses: [
     "CatalogPicker",
@@ -431,6 +435,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Sessions.kind",
     "Sessions.newSession",
     "Sessions.status",
+    "Toasts",
   ],
   centerSessions: [
     "CatalogPicker",
@@ -458,6 +463,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "Settlements",
     "StudentFacts",
     "Students.addedNotPlaced",
+    "Toasts",
     "Workbooks",
   ],
   centerSettings: [
@@ -484,6 +490,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   ],
   centerSettlements: [
     "Settlements",
+    "Toasts",
   ],
   centerStudents: [
     "AccountLink",
@@ -630,6 +637,7 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
   adminCatalog: [
     "AdminCatalog",
     "Cut",
+    "Toasts",
   ],
   adminCenters: [
     "AdminBranches",
@@ -637,12 +645,14 @@ export const CLIENT_MESSAGES: Record<MessageArea, readonly string[]> = {
     "AdminSupport.errors",
     "AdminSupport.open",
     "Settings.common",
+    "Toasts",
   ],
   adminOrganizations: [
     "AdminBranches",
     "AdminCenters",
     "AdminNotes",
     "AdminOrganizations",
+    "Toasts",
   ],
   adminUsers: [
     "Account.study.picker",

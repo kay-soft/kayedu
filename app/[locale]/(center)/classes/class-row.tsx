@@ -3,13 +3,13 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { setClassActiveAction } from "@/app/[locale]/(center)/classes/actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { SessionSyncNotice } from "@/components/center/session-sync-notice";
+import { SessionSyncNotice, useSessionSyncWords } from "@/components/center/session-sync-notice";
 import {
   SlotConflictNotice,
   useSlotConflicts,
 } from "@/components/center/slot-conflict-notice";
-import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { ROUTES } from "@/lib/routes";
 import { isOverRoomCapacity } from "@/lib/rooms";
 import { cn } from "@/lib/utils";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type ClassRowData = {
   classGroupId: string;
@@ -60,6 +60,9 @@ export function ClassRow({
     setClassActiveAction,
     IDLE_CLASS_STATE,
   );
+  const syncWords = useSessionSyncWords();
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: (_status, answer) => syncWords(answer.sessions) ?? tToast("saved") });
   // R4: reactivating regenerates the period's sessions — a refusal over a
   // double-booking comes back with the full list, confirmed here at once.
   const conflicts = useSlotConflicts(null, state.error ? state : undefined);
@@ -193,10 +196,10 @@ export function ClassRow({
 
       {state.error && !CONFLICT_ERRORS.has(state.error) ? (
         <div className="col-span-2 tbl:w-full tbl:basis-full">
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
         </div>
       ) : null}
-      {state.status === "saved" && state.sessions ? (
+      {state.status === "saved" && state.sessions && (state.sessions.kept > 0 || state.sessions.priceKept) ? (
         <div className="col-span-2 tbl:w-full tbl:basis-full">
           <SessionSyncNotice sessions={state.sessions} />
         </div>

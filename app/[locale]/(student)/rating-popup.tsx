@@ -5,7 +5,7 @@ import { Star } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { submitSessionRatingsAction } from "@/app/[locale]/(student)/actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { IDLE_RATING_STATE } from "@/lib/validation/ratings";
 import { cn } from "@/lib/utils";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type PendingRatingSessionView = {
   sessionId: string;
@@ -49,6 +49,8 @@ export function RatingPopup({ sessions }: { sessions: PendingRatingSessionView[]
   const t = useTranslations("RatingPopup");
   const [scores, setScores] = useState<Record<string, number>>({});
   const [state, formAction, pending] = useGuardedActionState(submitSessionRatingsAction, IDLE_RATING_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("ratingSent") });
 
   if (sessions.length === 0 || state.status === "rated") return null;
 
@@ -91,7 +93,7 @@ export function RatingPopup({ sessions }: { sessions: PendingRatingSessionView[]
           ))}
         </DialogBody>
         <DialogFooter className="sticky bottom-0 bg-surface sm:items-center">
-          {state.error ? <FormMessage className="sm:me-auto">{t(`errors.${state.error}`)}</FormMessage> : null}
+          {state.error ? <AnswerMessage answer={state} className="sm:me-auto">{t(`errors.${state.error}`)}</AnswerMessage> : null}
           <p className="text-sm text-text-secondary sm:me-auto" aria-live="polite">
             {t("progress", { done, total: sessions.length })}
           </p>

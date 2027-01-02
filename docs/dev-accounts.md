@@ -51,6 +51,7 @@
 | | Teachers | Ratings. Hisham Ezzat was added with a name only, by a quick session |
 | | Expenses, Refunds | Rent, salaries, paper; refunds with their reasons |
 | | Settlements | Paid ones, some with two methods, and the sessions still to pay |
+| | Settings → Payment methods, at Heliopolis | InstaPay is first, so every money form there starts on it; Maadi starts on Cash. *Move up* and *Move down* change it |
 | | Workbooks, Codes | "Arabic grammar pocket book" ran out; "Online codes: electricity revision" are code cards |
 | | Audit trail | Who did what. KayEdu's own visits are never shown here |
 | | Settings | Rooms, opening hours, payment methods, terms, what the branch teaches (with three requests to KayEdu's catalog: one waits, one was sent back with a question, one was refused), *Users & roles* with an invitation not yet accepted, the export of all data |

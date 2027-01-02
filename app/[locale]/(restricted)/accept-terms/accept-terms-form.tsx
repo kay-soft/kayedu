@@ -5,7 +5,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { acceptTermsAction } from "@/app/[locale]/(restricted)/accept-terms/actions";
 import { AcceptTermsBox } from "@/components/legal/accept-terms-box";
 import { SubmitButton } from "@/components/shared/submit-button";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { ROUTES } from "@/lib/routes";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { acceptTermsSchema, IDLE_ACCEPT_TERMS_STATE } from "@/lib/validation/auth";
 
@@ -15,6 +16,11 @@ export function AcceptTermsForm({ version, next }: { version: string; next?: str
   const tErrors = useTranslations("Auth.errors");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(acceptTermsAction, IDLE_ACCEPT_TERMS_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, {
+    redirected: (href) => (href.includes(ROUTES.login) || href.includes(ROUTES.acceptTerms) ? null : tToast("agreed")),
+    error: (key) => (tErrors.has(key) ? tErrors(key) : tErrors("failed")),
+  });
   const form = useKeptForm({ schema: acceptTermsSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   const error = form.error("acceptTerms");
 

@@ -5,6 +5,7 @@ import { UserPlus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { bringFromListsAction } from "@/app/[locale]/(teacher)/teacher/students/bring/actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { WorkspaceDot } from "@/components/shared/workspace-dot";
@@ -159,7 +160,7 @@ export function BringFromLists({ centerId, place, lists, max }: { centerId: stri
         );
       })}
       {asking ? <FormMessage tone="warning">{t("otherStudy", { count: state.otherStudy! })}</FormMessage> : null}
-      {answered && state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+      {answered && state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
       {picked.size > max ? <FormMessage tone="warning">{tErrors("tooMany")}</FormMessage> : null}
       <Button type="button" className="h-11 w-full px-4 sm:w-fit" disabled={pending || picked.size === 0 || picked.size > max} onClick={() => send(asking)}>
         <UserPlus className="size-4" aria-hidden />

@@ -20,7 +20,6 @@ import {
 import { linkParentsOfProfile } from "@/lib/db/family-auto-link";
 import { WRITE_TRANSACTION_OPTIONS, runInTransaction } from "@/lib/db/session-lifecycle";
 import { answerNewNumber, changeStudentPhone } from "@/lib/db/student-phone";
-import { changeConsentAsStaff } from "@/lib/db/guardian-consent";
 import { giveBranchContact, samePersonStep, sameStudentHere } from "@/lib/db/private-ends";
 import { enrolStudent, newStudentStudyWarning, studyQuestion } from "@/lib/db/staff-add";
 import { registerStudentOnce, studentOfForm, writeNewStudent } from "@/lib/db/student-writes";
@@ -39,7 +38,6 @@ import { normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { ID_CARDS_BUCKET, studentIdCardPath } from "@/lib/storage-paths";
 import { fieldErrorsFrom } from "@/lib/validation/form";
-import { staffConsentSchema } from "@/lib/validation/guardian-consent";
 import {
   gradePromotionConfirmSchema,
   gradePromotionUndoSchema,
@@ -762,41 +760,6 @@ export async function applyAccountGradeAction(
 
   revalidateStudentList(locale);
   revalidateStudentDetail(locale, studentProfileId);
-  return { status: "saved" };
-}
-
-/**
- * Guardian consent (GO1, D-GO1-7): needed or not, a signed paper received, or a
- * recorded consent removed — this branch's own record, audited
- * `student.consent`. Refused in support mode: KayEdu never answers for a guardian.
- */
-export async function changeGuardianConsentAction(
-  _state: PeopleActionState,
-  formData: FormData,
-): Promise<PeopleActionState> {
-  const scope = await studentScope();
-  if (isPickBranch(scope)) return scope;
-  if (!scope) return FORBIDDEN;
-  if (scope.ctx.support) return { error: "supportNoConsent" };
-
-  const parsed = staffConsentSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return NOT_FOUND;
-  const { studentProfileId, change, locale } = parsed.data;
-
-  const result = await changeConsentAsStaff(prisma, {
-    centerId: scope.ctx.center.id,
-    actorUserId: scope.ctx.user.id,
-    studentProfileId,
-    change,
-  });
-  // Another person answered first: show what is recorded now.
-  revalidateStudentDetail(locale, studentProfileId);
-  if (!result.ok) {
-    if (result.error === "alreadyReceived") return { error: "consentAlreadyReceived" };
-    if (result.error === "notReceived") return { error: "consentNotReceived" };
-    return NOT_FOUND;
-  }
-  revalidateStudentList(locale);
   return { status: "saved" };
 }
 

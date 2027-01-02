@@ -8,7 +8,7 @@ import { IDLE_ANNOUNCEMENT_STATE, type AnnouncementActionState } from "@/app/[lo
 import { publishAnnouncementAction, unpublishAnnouncementAction } from "@/app/[locale]/(admin)/admin/announcements/actions";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -121,7 +121,7 @@ function NewAnnouncementDialog({ open, onOpenChange, organizations }: Dialog & {
     >
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="announcement-audience" label={t("audience")} hint={t(`audienceHint.${audience}`)} error={err("audience")}>
             <Select id="announcement-audience" name="audience" value={audience} onValueChange={setAudience}>
@@ -202,7 +202,7 @@ function UnpublishDialog({ open, onOpenChange, announcementId, title }: Dialog &
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="announcementId" value={announcementId} />
-      {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
     </DialogShell>
   );
 }

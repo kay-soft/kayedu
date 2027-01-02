@@ -232,8 +232,6 @@ export type LinkingLogin = {
   signupIntent?: SignupIntent | null;
   /** GO1 (D-GO1-4): the version agreed to at sign-up, and when. */
   terms?: { version: string; at: Date } | null;
-  /** GO1 (D-GO1-6): the student's own "Are you under 15?"; null = not asked. */
-  declaredUnder15?: boolean | null;
 };
 
 /**
@@ -294,13 +292,12 @@ export async function linkLoginToPerson(
     data.lastNameAr = login.lastNameAr;
   }
 
-  // GO1: what was agreed and answered at sign-up comes with the login — a
+  // GO1: what was agreed at sign-up comes with the login — a
   // person who never signed in had agreed to nothing.
   if (login.terms) {
     data.termsVersion = login.terms.version;
     data.termsAcceptedAt = login.terms.at;
   }
-  if (typeof login.declaredUnder15 === "boolean") data.declaredUnder15 = login.declaredUnder15;
   if (login.signupIntent === "PARENT") data.signupIntent = "PARENT";
 
   const linked = await tx.user.updateMany({ where: { id: person.id, authId: null }, data });
@@ -361,10 +358,9 @@ export async function moveLogin(tx: Prisma.TransactionClient, account: User, per
       sessionCutoffKeepId: account.sessionCutoffKeepId,
       mustChangePassword: account.mustChangePassword,
       locale: account.locale,
-      // GO1: with the login, what it agreed to and answered.
+      // GO1: with the login, what it agreed to.
       termsVersion: account.termsVersion,
       termsAcceptedAt: account.termsAcceptedAt,
-      declaredUnder15: account.declaredUnder15,
       // GO2: what she already told KayEdu, only where the person has nothing.
       ...(!person.firstNameAr && !person.lastNameAr && account.firstNameAr && account.lastNameAr
         ? { firstNameAr: account.firstNameAr, lastNameAr: account.lastNameAr }
@@ -698,10 +694,9 @@ export async function unlinkAccount(
         sessionCutoffAt: null,
         sessionCutoffKeepId: null,
         mustChangePassword: false,
-        // GO1: the agreement and the age answer are the login's, not the record's.
+        // GO1: the agreement is the login's, not the record's.
         termsVersion: null,
         termsAcceptedAt: null,
-        declaredUnder15: null,
         // GO3: who is asked "is this you?" — the login's too.
         signupIntent: null,
         alsoStudiesAt: null,
@@ -730,7 +725,6 @@ export async function unlinkAccount(
         locale: person.locale,
         termsVersion: person.termsVersion,
         termsAcceptedAt: person.termsAcceptedAt,
-        declaredUnder15: person.declaredUnder15,
         signupIntent: person.signupIntent,
         alsoStudiesAt: person.alsoStudiesAt,
         ...numbers?.kept,

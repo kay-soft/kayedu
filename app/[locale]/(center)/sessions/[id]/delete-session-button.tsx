@@ -7,9 +7,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { deleteSessionAction } from "@/app/[locale]/(center)/sessions/actions";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * "Delete session" (R5) — offered only for a manual or one-time session that
@@ -26,6 +26,8 @@ export function DeleteSessionButton({ sessionId }: { sessionId: string }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useGuardedActionState(deleteSessionAction, IDLE_SESSION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { redirected: () => tToast("sessionDeleted") });
 
   return (
     <>
@@ -35,7 +37,7 @@ export function DeleteSessionButton({ sessionId }: { sessionId: string }) {
       </ActionBarButton>
       {state.error && !open ? (
         <div className="col-span-2 sm:basis-full">
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
         </div>
       ) : null}
 
@@ -53,7 +55,7 @@ export function DeleteSessionButton({ sessionId }: { sessionId: string }) {
       >
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="sessionId" value={sessionId} />
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       </DialogShell>
     </>
   );

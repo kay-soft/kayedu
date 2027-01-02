@@ -3,12 +3,12 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { DraftNote } from "@/components/shared/draft-note";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 import { formatNumber } from "@/lib/format";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_STUDENT_NOTE_STATE, type StudentNoteState } from "@/lib/validation/session-notes";
 
 /** Mirrors `STUDENT_NOTE_MAX` (lib/db/session-notes.ts) — the server counts again after trimming. */
@@ -26,6 +26,7 @@ function StudentNoteFields({ action, hidden, note }: Props) {
   const t = useTranslations("StudentNote");
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(action, IDLE_STUDENT_NOTE_STATE);
+  useActionFeedback(state, { success: (status) => t(status === "saved" ? "saved" : "unchanged") });
   useDraftSaved(state.status ? state : null);
   const id = `student-note-${hidden.sessionId ?? "session"}`;
 
@@ -43,8 +44,7 @@ function StudentNoteFields({ action, hidden, note }: Props) {
         <Textarea id={id} name="note" defaultValue={note} maxLength={MAX} placeholder={t("placeholder")} rows={3} dir="auto" />
         <p className="text-xs text-text-muted">{t("limit", { max: formatNumber(MAX, locale) })}</p>
       </div>
-      {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
-      {state.status ? <FormMessage tone="success">{t(state.status === "saved" ? "saved" : "unchanged")}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
       <SubmitButton className="self-start">{t("save")}</SubmitButton>
     </form>
   );

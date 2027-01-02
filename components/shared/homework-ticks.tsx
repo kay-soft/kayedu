@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CheckCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { useDraftOwner, useOnClient } from "@/lib/client/form-draft";
 import { afterSave, pressTick, readTicks, tickEveryone, ticksKey, writeTicks, type Ticks } from "@/lib/client/homework-ticks";
 import { formatNumber } from "@/lib/format";
 import { NOTEBOOK_MARKS, notebookCounts, type NotebookMark } from "@/lib/notebook-homework";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
 import { IDLE_CHECK_HOMEWORK, type CheckHomeworkState } from "@/lib/validation/notebook-homework";
 
@@ -80,6 +81,7 @@ function TickList({ action, hidden, homeworkId, students, storageKey, kept }: Pr
     }
     return answer;
   }, IDLE_CHECK_HOMEWORK);
+  useActionFeedback(state, { success: () => t("saved") });
 
   const counts = notebookCounts(students.map(shownOf));
   const unsaved = Object.keys(ticks).length;
@@ -149,13 +151,12 @@ function TickList({ action, hidden, homeworkId, students, storageKey, kept }: Pr
         })}
       </ul>
 
-      {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
       {conflicts.length > 0 ? <FormMessage tone="warning">{t("conflicts", { names: conflicts.join(locale === "ar" ? "، " : ", ") })}</FormMessage> : null}
-      {state.status && unsaved === 0 && conflicts.length === 0 ? <FormMessage tone="success">{t("saved")}</FormMessage> : null}
 
+      {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
       {unsaved > 0 ? (
         // One save for all, under the thumb however long the list is.
-        <div className="sticky bottom-0 z-10 short:static -mx-1 flex items-center justify-between gap-3 border-t border-border bg-surface px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div data-bottom-bar="" className="sticky bottom-0 z-10 short:static -mx-1 flex items-center justify-between gap-3 border-t border-border bg-surface px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <p className="min-w-0 text-sm text-text-secondary">{t("unsaved", { count: unsaved, countText: number(unsaved) })}</p>
           <SubmitButton className="shrink-0">{t("save")}</SubmitButton>
         </div>

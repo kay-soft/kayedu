@@ -51,7 +51,7 @@ async function signInFails(page: Page, locale: AppLocale, contact: string, passw
   await signInField(page, locale).fill(contact);
   await passwordField(page, locale).fill(password);
   await button(page, locale, "Auth.login.submit").click();
-  await expect(page.getByText(t(locale, "Auth.errors.invalidSignIn"), { exact: true })).toBeVisible();
+  await expect(page.getByText(t(locale, "Auth.errors.invalidSignIn"), { exact: true }).first()).toBeVisible();
 }
 
 test("sign-in and Forgot password show only what works here", async ({ page, appLocale, msg }) => {
@@ -105,7 +105,7 @@ test("@write confirm the phone after sign-up, sign in with it, and reset a forgo
     const field = page.getByLabel(msg("PhoneCode.code"), { exact: true });
     await field.fill(code === "000000" ? "111111" : "000000");
     await button(page, appLocale, "PhoneCode.confirm").click();
-    await expect(page.getByText(msg("Auth.errors.codeInvalid"), { exact: true })).toBeVisible();
+    await expect(page.getByText(msg("Auth.errors.codeInvalid"), { exact: true }).first()).toBeVisible();
     await button(page, appLocale, "PhoneCode.useCode").click();
     await expect(field).toHaveValue(code);
     await button(page, appLocale, "PhoneCode.confirm").click();

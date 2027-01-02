@@ -11,11 +11,12 @@ import {
 } from "@/app/[locale]/(center)/classes/actions";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useBusyTimes } from "@/components/center/use-busy-times";
-import { SessionSyncNotice } from "@/components/center/session-sync-notice";
+import { SessionSyncNotice, useSessionSyncWords } from "@/components/center/session-sync-notice";
 import {
   SlotConflictNotice,
   useSlotConflicts,
 } from "@/components/center/slot-conflict-notice";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -24,7 +25,7 @@ import { Select } from "@/components/ui/select";
 import { isValidTimeRange, type BusyInterval } from "@/lib/scheduling";
 import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
 import { EmptyState } from "@/components/shared/empty-state";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type ScheduleSlotRow = {
   id: string;
@@ -161,10 +162,14 @@ function ScheduleRow({
   const locale = useLocale();
 
   const [submitted, updateAction] = useGuardedActionState(updateScheduleAction, IDLE_CLASS_STATE);
+  const syncWords = useSessionSyncWords();
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(submitted, { success: (_status, answer) => syncWords(answer.sessions) ?? tToast("saved") });
   const [removeState, removeAction] = useGuardedActionState(
     removeScheduleAction,
     IDLE_CLASS_STATE,
   );
+  useActionFeedback(removeState, { success: (_status, answer) => syncWords(answer.sessions) ?? tToast("deleted") });
   const { draft, setDraft, conflicts, answer: state, question } = useSlotDraft(
     classGroupId,
     {
@@ -249,17 +254,17 @@ function ScheduleRow({
 
       {state.error && !CONFLICT_ERRORS.has(state.error) ? (
         <div className="mt-2">
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
         </div>
       ) : null}
       {state.fieldErrors ? (
         <div className="mt-2">
-          <FormMessage>{tErrors(Object.values(state.fieldErrors)[0])}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(Object.values(state.fieldErrors)[0])}</AnswerMessage>
         </div>
       ) : null}
       {removeState.error ? (
         <div className="mt-2">
-          <FormMessage>{tErrors(removeState.error)}</FormMessage>
+          <AnswerMessage answer={removeState}>{tErrors(removeState.error)}</AnswerMessage>
         </div>
       ) : null}
       {state.status === "saved" && state.conflicts && state.conflicts.length > 0 ? (
@@ -284,6 +289,9 @@ function AddSlotForm({ classGroupId, busyByDay }: { classGroupId: string; busyBy
   const tErrors = useTranslations("Classes.errors");
   const locale = useLocale();
   const [submitted, formAction] = useGuardedActionState(createScheduleAction, IDLE_CLASS_STATE);
+  const syncWords = useSessionSyncWords();
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(submitted, { success: (_status, answer) => syncWords(answer.sessions) ?? tToast("added") });
   const [open, setOpen] = useState(false);
   const { draft, setDraft, conflicts, answer: state, question } = useSlotDraft(
     classGroupId,
@@ -360,12 +368,12 @@ function AddSlotForm({ classGroupId, busyByDay }: { classGroupId: string; busyBy
 
       {state.error && !CONFLICT_ERRORS.has(state.error) ? (
         <div className="mt-2">
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
         </div>
       ) : null}
       {state.fieldErrors ? (
         <div className="mt-2">
-          <FormMessage>{tErrors(Object.values(state.fieldErrors)[0])}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(Object.values(state.fieldErrors)[0])}</AnswerMessage>
         </div>
       ) : null}
       {state.status === "created" && state.conflicts && state.conflicts.length > 0 ? (

@@ -9,7 +9,7 @@ import {
 } from "@/app/[locale]/(center)/settlements/actions";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { PayoutConfirm } from "@/components/center/payout-confirm";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_SETTLEMENT_STATE, type SettlementActionState } from "@/lib/validation/settlements";
@@ -52,7 +52,7 @@ export function PayTeacherButton({
 
   return (
     <div className="flex flex-col items-stretch gap-2 md:items-end">
-      {state.error ? <FormMessage className="text-xs">{errorText(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{errorText(state.error)}</AnswerMessage> : null}
       <PayoutConfirm
         methods={methods}
         total={amount}
@@ -101,7 +101,7 @@ export function PayAllForTeacherButton({
 
   return (
     <div className="flex flex-col items-stretch gap-2 sm:items-end">
-      {state.error ? <FormMessage className="text-xs">{errorText(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{errorText(state.error)}</AnswerMessage> : null}
       <PayoutConfirm
         methods={methods}
         total={total}

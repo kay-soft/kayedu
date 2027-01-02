@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { voidExpenseAction } from "@/app/[locale]/(center)/expenses/actions";
 import { ChangeMethodButton } from "@/components/center/change-method";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { MethodCorrections } from "@/components/shared/method-corrections";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
@@ -158,7 +158,7 @@ export function ExpenseRow({
 
       {state.error || state.fieldErrors?.reason ? (
         <div className="col-span-2 tbl:w-full tbl:basis-full">
-          <FormMessage>{tErrors(state.error ?? state.fieldErrors?.reason ?? "required")}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error ?? state.fieldErrors?.reason ?? "required")}</AnswerMessage>
         </div>
       ) : null}
     </li>

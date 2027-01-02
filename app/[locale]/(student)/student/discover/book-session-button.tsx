@@ -6,13 +6,14 @@ import type { SessionBookingMode } from "@prisma/client";
 
 import { bookSessionAction } from "@/app/[locale]/(student)/student/reservations/booking-actions";
 import { CancelBookingButton } from "@/app/[locale]/(student)/student/reservations/cancel-booking-button";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { JoinSummaryList, useJoinSubmitLabel, useStudyAsked } from "@/components/student/join-summary-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { JoinSummary } from "@/lib/join-summary";
 import { IDLE_STUDENT_STATE } from "@/lib/validation/student";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * "Attend this session only" on one upcoming session (F6). Once it lands,
@@ -44,6 +45,10 @@ export function BookSessionButton({
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useGuardedActionState(bookSessionAction, IDLE_STUDENT_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, {
+    success: (status) => (status === "booked" ? tToast("booked") : status === "bookingPending" ? tToast("waitingApproval") : null),
+  });
   const { summary, asked, dismiss } = useStudyAsked(state, planned);
   const submitLabel = useJoinSubmitLabel(summary);
   const onOpenChange = (next: boolean) => {
@@ -56,7 +61,7 @@ export function BookSessionButton({
 
   return (
     <div className="flex flex-col items-stretch gap-1 sm:items-end">
-      {state.error && !asked ? <p className="text-xs text-danger-fg">{tErrors(state.error)}</p> : null}
+      {state.error && !asked ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
       <DialogShell
         open={open || asked}
         onOpenChange={onOpenChange}

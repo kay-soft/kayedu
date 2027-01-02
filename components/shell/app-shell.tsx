@@ -26,6 +26,7 @@ import { brandStyle } from "@/lib/brand-color";
 import { DraftOwner } from "@/lib/client/form-draft";
 import { activeNavHref } from "@/lib/nav-active";
 import type { AccountOrigin } from "@/lib/routes";
+import { hasFullscreenButton } from "@/lib/ui/fullscreen";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
 import { cn } from "@/lib/utils";
 
@@ -513,7 +514,7 @@ export function AppShell({
             <div className="content-edge-end ms-auto flex items-center sm:gap-2">
               <LocaleToggle />
               <ThemeToggle />
-              <FullscreenToggle />
+              {hasFullscreenButton(user.roleKey) ? <FullscreenToggle /> : null}
               <NotificationBell unread={unreadNotifications} from={experience} />
               {/* Keyed by what is current: a switch closes the sheet, even when
                   the destination keeps this same layout (one branch to another). */}

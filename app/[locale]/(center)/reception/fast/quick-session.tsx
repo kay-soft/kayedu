@@ -15,6 +15,7 @@ import { useSystemDefaults } from "@/components/center/use-system-defaults";
 import { PriceAndCutFields } from "@/components/shared/cut-field";
 import { DialogLauncher, DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
@@ -33,7 +34,7 @@ import { timeOf } from "@/lib/room-times";
 import { effectiveRoomIds } from "@/lib/rooms";
 import { ROUTES } from "@/lib/routes";
 import { isValidTime, parseTimeToMinutes, zonedClock } from "@/lib/scheduling";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DEFAULT_QUICK_SESSION_LENGTH, QUICK_SESSION_LENGTHS } from "@/lib/validation/fast-attendance";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 
@@ -106,6 +107,8 @@ function QuickSessionDialog({
   const locale = useLocale();
   const router = useRouter();
   const [state, formAction, pending] = useGuardedActionState(createQuickSessionAction, IDLE_SESSION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("sessionAdded") });
 
   // Read once, when the dialog opens.
   const [now] = useState(() => startNow(timeZone));
@@ -198,7 +201,7 @@ function QuickSessionDialog({
       <input type="hidden" name="teacherMode" value={teacherMode} />
       <SlotQuestionField question={question} />
       <div className="flex flex-col gap-3">
-        {answer.error && !CONFLICT_ERRORS.has(answer.error) ? <FormMessage>{tErrors(answer.error)}</FormMessage> : null}
+        {answer.error && !CONFLICT_ERRORS.has(answer.error) ? <AnswerMessage answer={answer}>{tErrors(answer.error)}</AnswerMessage> : null}
         <DialogSections>
           <FormSection title={tClasses("fields.teacher")} icon={<UserRound />} wide>
             {canAddTeacher ? (

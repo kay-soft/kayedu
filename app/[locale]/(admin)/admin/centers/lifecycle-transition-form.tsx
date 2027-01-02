@@ -6,12 +6,12 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { IDLE_ADMIN_ACTION_STATE } from "@/app/[locale]/(admin)/admin/centers/action-state";
 import { transitionCenterLifecycleAction } from "@/app/[locale]/(admin)/admin/centers/actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * The lifecycle-state transition control (M19, replacing the old boolean
@@ -50,6 +50,7 @@ export function LifecycleTransitionForm({
     transitionCenterLifecycleAction,
     IDLE_ADMIN_ACTION_STATE,
   );
+  useActionFeedback(state, { success: () => t("lifecycleTransitionSaved") });
 
   if (validNext.length === 0) {
     return <p className="text-sm text-text-muted">{t("lifecycleTerminal")}</p>;
@@ -94,10 +95,7 @@ export function LifecycleTransitionForm({
         {t("lifecycleTransitionSubmit")}
       </SubmitButton>
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "saved" ? (
-        <FormMessage tone="success">{t("lifecycleTransitionSaved")}</FormMessage>
-      ) : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </form>
   );
 }

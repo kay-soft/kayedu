@@ -27,9 +27,10 @@ export type ActionState = {
   /**
    * "deactivated": a delete that could not hard-delete because history
    * references the row, so it deactivated instead (R1 payment methods).
+   * "moved": one step up or down in its list (UP1, payment methods).
    * "voided": an expense voided with a reason (D-24) — never deleted.
    */
-  status?: "created" | "saved" | "deleted" | "deactivated" | "voided";
+  status?: "created" | "saved" | "deleted" | "deactivated" | "voided" | "moved";
 };
 
 export const IDLE_ACTION_STATE: ActionState = {};

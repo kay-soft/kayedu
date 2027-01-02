@@ -7,11 +7,12 @@ import {
   teacherBlockStudentAction,
   teacherUnblockStudentAction,
 } from "@/app/[locale]/(teacher)/teacher/students/actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { IDLE_TEACHER_STATE } from "@/lib/validation/teacher";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 
 /**
  * Block/unblock this student from the current teacher (spec §4.2 items 2/3),
@@ -42,12 +43,13 @@ export function StudentBlockForm({
   useActionFeedback(blockState, { success: tToast("studentBlocked") });
   useActionFeedback(unblockState, { success: tToast("studentUnblocked") });
 
-  const error = blockState.error ?? unblockState.error;
+  const answer = newestAnswer(blockState, unblockState);
+  const error = answer.error;
 
   if (block) {
     return (
       <div className="flex flex-col gap-3">
-        {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+        {error ? <AnswerMessage answer={answer}>{tErrors(error)}</AnswerMessage> : null}
         <p className="text-sm text-text-secondary">
           {block.reason ? t("blockedWithReason", { reason: block.reason }) : t("blocked")}
         </p>
@@ -66,7 +68,7 @@ export function StudentBlockForm({
 
   return (
     <form action={blockAction} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-      {error ? <FormMessage className="sm:basis-full">{tErrors(error)}</FormMessage> : null}
+      {error ? <AnswerMessage answer={answer} className="sm:basis-full">{tErrors(error)}</AnswerMessage> : null}
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="centerId" value={centerId} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />

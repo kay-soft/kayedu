@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { saveTeacherPublicProfileAction } from "@/app/[locale]/(teacher)/teacher/profile/actions";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { PersonAvatar } from "@/components/shared/person-avatar";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -14,7 +14,7 @@ import { Radio } from "@/components/ui/radio";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
@@ -50,6 +50,7 @@ function PublicProfileFormFields({
   const tErrors = useTranslations("TeacherProfile.public.errors");
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(saveTeacherPublicProfileAction, IDLE_ACTION_STATE);
+  useActionFeedback(state, { success: () => t("saved") });
   useDraftSaved(state.status ? state : null);
   const [text, setText] = useDraftState("bio", bio ?? "");
   const [photo, setPhoto] = useDraftState("photo", photoMembershipId && photos.some((row) => row.membershipId === photoMembershipId) ? photoMembershipId : "");
@@ -67,13 +68,6 @@ function PublicProfileFormFields({
     <form onSubmit={onSubmit} noValidate className="grid gap-4 @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-6">
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
-      {state.status === "saved" || state.error ? (
-        <div className="col-span-full flex flex-col gap-2">
-          {state.status === "saved" ? <FormMessage tone="success">{t("saved")}</FormMessage> : null}
-          {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-        </div>
-      ) : null}
-
       <div className="flex min-w-0 flex-col gap-4">
         <label
           htmlFor="public-profile-visible"
@@ -140,6 +134,11 @@ function PublicProfileFormFields({
         {error("photoMembershipId") ? <p className="text-xs text-danger-fg">{error("photoMembershipId")}</p> : null}
       </fieldset>
 
+      {state.error ? (
+        <div className="col-span-full">
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
+        </div>
+      ) : null}
       <div className="col-span-full flex flex-col gap-2 sm:flex-row sm:items-center">
         <SubmitButton className="w-full sm:w-auto">{t("save")}</SubmitButton>
         <LinkButton href={profileHref} variant="ghost" className="w-full sm:w-auto">

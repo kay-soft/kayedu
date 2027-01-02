@@ -2,6 +2,7 @@ import type { Prisma, Role } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:branches` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/platform.ts).
+import { PAYMENT_METHOD_ORDER } from "./payment-methods.ts";
 import { baselineGrantKeys } from "./provision.ts";
 import type { BranchCopyKey } from "../branch-setup.ts";
 
@@ -76,13 +77,13 @@ export async function copyBranchSetup(
     // somehow has none the defaults stay.
     const methods = await tx.centerPaymentMethod.findMany({
       where: { centerId: fromCenterId, active: true },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      orderBy: PAYMENT_METHOD_ORDER,
       select: { name: true },
     });
     if (methods.length > 0) {
       await tx.centerPaymentMethod.deleteMany({ where: { centerId: toCenterId } });
       await tx.centerPaymentMethod.createMany({
-        data: methods.map((method) => ({ centerId: toCenterId, name: method.name })),
+        data: methods.map((method, position) => ({ centerId: toCenterId, name: method.name, position })),
       });
     }
     applied.push("paymentMethods");

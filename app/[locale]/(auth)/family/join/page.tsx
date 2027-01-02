@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * gets the field plus Sign in / Create a parent account, both returning here
  * (`next=/family/join` — the code itself waits in the tab, never in a query).
  * A signed-in student account is told up front which codes work for it: one a
- * branch printed (GO3B, D-GO3B-8), and none while it is marked under 15 (GO1).
+ * branch printed (GO3B, D-GO3B-8).
  * The action refuses the rest regardless (`acceptFamilyCode`).
  */
 export default async function FamilyJoinPage() {

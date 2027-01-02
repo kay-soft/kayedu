@@ -753,6 +753,7 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   "paymentMethod.rename": { record: entity("method") },
   "paymentMethod.activate": { record: entity("method") },
   "paymentMethod.deactivate": { record: entity("method"), variant: (row) => (has(row.after, "trigger") ? "used" : null) },
+  "paymentMethod.move": { record: entity("method"), values: (row, w) => ({ n: asNumber(row.after?.place ?? 0, w, null) }) },
   "paymentMethod.delete": {},
   "permission.matrix.update": { variant: (row) => (objects(row.before?.rows).length > 0 || objects(row.after?.rows).length > 0 ? null : "same"), lines: permissionLines },
 
@@ -1027,6 +1028,7 @@ export const AUDIT_SENTENCES: Readonly<Record<string, Spec>> = {
   // Students.
   "student.block": { ...blocked("after") },
   "student.unblock": { ...blocked("before") },
+  // UP1 (D-UP1-3): guardian consent is gone; this only reads the rows written before.
   "student.consent": {
     record: entity("student"),
     variant: (row) => {

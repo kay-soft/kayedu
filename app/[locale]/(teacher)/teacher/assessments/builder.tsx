@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { assistantSaveAssessmentAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
 import { saveAssessmentAction } from "@/app/[locale]/(teacher)/teacher/assessments/actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -32,7 +33,7 @@ import {
 } from "@/lib/assessments";
 import { TEACHER_SURFACE, assessmentRoutes, surfaceFields, type AssessmentSurface } from "@/lib/routes";
 import { formatNumber } from "@/lib/format";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import {
   IDLE_ASSESSMENT_STATE,
   instantFromFields,
@@ -174,6 +175,7 @@ function AssessmentBuilderFields({
     surface.kind === "assistant" ? assistantSaveAssessmentAction : saveAssessmentAction,
     IDLE_ASSESSMENT_STATE,
   );
+  useActionFeedback(state, { success: () => t("saved"), redirected: () => t("saved") });
   // AA3 (T45): the whole question set is one draft, so a language switch never loses an exam.
   const [edit, setEdit] = useDraftState<EditState>("assessment", () => toEdit(initial), withFreshKeys);
   const payloadJson = JSON.stringify(toPayload(edit));
@@ -761,6 +763,7 @@ function AssessmentBuilderFields({
       <div
         ref={barRef}
         data-builder-bar=""
+        data-bottom-bar=""
         className="sticky bottom-0 z-10 short:static -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6"
       >
         <div className="flex min-w-0 flex-col" aria-live="polite">
@@ -772,7 +775,7 @@ function AssessmentBuilderFields({
                 ? t("saved")
                 : t("noChanges")}
           </span>
-          {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+          {state.error ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
           {triedPublish && !isReady(items) ? (
             <FormMessage className="text-xs">
               {t("publishNotReady", { count: items.filter((item) => !item.ok).length })}

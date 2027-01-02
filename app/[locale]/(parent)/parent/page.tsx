@@ -11,7 +11,15 @@ import { requireParentUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
 import type { RecordPart } from "@/lib/db/record-part";
-import { childBookedUpcoming, splitBookedSessions, studentScheduleAt, type ScheduleStatus } from "@/lib/db/student-portal";
+import {
+  childBookedUpcoming,
+  earlierAsked,
+  splitBookedSessions,
+  studentEarlierSessions,
+  studentScheduleAt,
+  type ScheduleStatus,
+  type StartedScheduleEntry,
+} from "@/lib/db/student-portal";
 import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/assessment-attempts";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNotebook } from "@/components/student/notebook-homework";
@@ -22,17 +30,16 @@ import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { childPurchases, childSessionPayments, type ChildPayment } from "@/lib/db/child-money";
-import { consentForChild } from "@/lib/db/guardian-consent";
 import { centerTimeZone } from "@/lib/db/session-lifecycle";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { ChildPurchasesCard } from "@/components/parent/child-purchases-card";
 import { childPaymentText } from "@/components/parent/child-payment-text";
-import { ChildConsentRequest } from "./child-consent";
 import { sameChild } from "./child-places";
 import { ChildHeading } from "./child-heading";
 import { ParentDateFilter } from "./parent-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
 import { EmptyState } from "@/components/shared/empty-state";
+import { EarlierSessions } from "@/components/student/earlier-sessions";
 import { optionalKind, sessionLabelParts, type SessionKind } from "@/lib/session-label";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { LinkChildPrompt } from "@/components/family/link-child-prompt";
@@ -111,12 +118,24 @@ async function loadChildSchedule(
   studentProfileId: string,
   timeZone: string,
   locale: string,
-  { hideRoom, onlyTeachers }: { hideRoom: boolean; onlyTeachers: RecordPart },
-): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; homeworkSessions: Set<string> }> {
-  const now = new Date();
+  {
+    hideRoom,
+    onlyTeachers,
+    earlierDays,
+    now,
+  }: { hideRoom: boolean; onlyTeachers: RecordPart; earlierDays: { start: Date; end: Date } | null; now: Date },
+): Promise<{
+  upcoming: UpcomingRow[];
+  past: PastRow[];
+  earlier: PastRow[];
+  older: Date | null;
+  newer: Date | null;
+  homeworkSessions: Set<string>;
+}> {
   // AA12 (T51, D-AA12-8): the child's own split — exactly the student page's reader.
-  const [schedule, booked, child, notebook] = await Promise.all([
+  const [schedule, earlier, booked, child, notebook] = await Promise.all([
     studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now, onlyTeachers),
+    studentEarlierSessions(prisma, centerId, studentProfileId, timeZone, now, earlierDays, onlyTeachers),
     childBookedUpcoming(prisma, centerId, studentProfileId, now, onlyTeachers).then((rows) => splitBookedSessions(rows, now)),
     resolveChildAssessmentStudent(prisma, centerId, studentProfileId, onlyTeachers),
     studentNotebook(prisma, centerId, studentProfileId, { now, part: onlyTeachers }),
@@ -137,6 +156,7 @@ async function loadChildSchedule(
       ...bookedSessions.map((entry) => entry.session.teacherId),
       ...schedule.started.map((row) => row.session.teacherId),
       ...bookedStarted.map((entry) => entry.session.teacherId),
+      ...earlier.entries.map((row) => row.session.teacherId),
     ]),
   ];
   const [names, payments] = await Promise.all([
@@ -145,6 +165,7 @@ async function loadChildSchedule(
       ...schedule.upcoming.map((row) => row.id),
       ...bookedSessions.map((entry) => entry.session.id),
       ...schedule.started.map((row) => row.session.id),
+      ...earlier.entries.map((row) => row.session.id),
     ], onlyTeachers),
   ]);
 
@@ -168,24 +189,26 @@ async function loadChildSchedule(
     ...bookedSessions.map((entry) => toUpcoming(entry.session, entry.bookingStatus)),
   ].sort((a, b) => a.date.getTime() - b.date.getTime() || a.startTime.localeCompare(b.startTime));
 
+  const toPast = (row: StartedScheduleEntry): PastRow => ({
+    sessionId: row.session.id,
+    date: row.session.date,
+    startTime: row.session.startTime,
+    endTime: row.session.endTime,
+    // R5 — a one-time (drop-in only) session shows its own title here.
+    ...sessionLabelParts(locale, row.session),
+    attendanceStatus: row.status,
+    notLetIn: row.notLetIn,
+    isDropIn: row.isDropIn,
+    payment: payments.get(row.session.id) ?? null,
+    teacherName: names.get(row.session.teacherId) ?? "—",
+    live: row.live,
+    note: row.session.studentNote,
+    notebook: notebookOf(notebook, row.session.id),
+    kind: optionalKind(row.session),
+  });
+  const newestFirst = (a: PastRow, b: PastRow) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime);
   const past = [
-    ...schedule.started.map((row) => ({
-      sessionId: row.session.id,
-      date: row.session.date,
-      startTime: row.session.startTime,
-      endTime: row.session.endTime,
-      // R5 — a one-time (drop-in only) session shows its own title here.
-      ...sessionLabelParts(locale, row.session),
-      attendanceStatus: row.status,
-      notLetIn: row.notLetIn,
-      isDropIn: row.isDropIn,
-      payment: payments.get(row.session.id) ?? null,
-      teacherName: names.get(row.session.teacherId) ?? "—",
-      live: row.live,
-      note: row.session.studentNote,
-      notebook: notebookOf(notebook, row.session.id),
-      kind: optionalKind(row.session),
-    })),
+    ...schedule.started.map(toPast),
     // AA12 (T51): a booked session that has started — "Not marked yet" until recorded.
     ...bookedStarted.map((entry): PastRow => ({
       sessionId: entry.session.id,
@@ -203,9 +226,16 @@ async function loadChildSchedule(
       notebook: [],
       kind: optionalKind(entry.session),
     })),
-  ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
+  ].sort(newestFirst);
 
-  return { upcoming, past, homeworkSessions };
+  return {
+    upcoming,
+    past,
+    earlier: earlier.entries.map(toPast).sort(newestFirst),
+    older: earlier.older,
+    newer: earlier.newer,
+    homeworkSessions,
+  };
 }
 
 /**
@@ -293,9 +323,16 @@ export default async function ParentPage({
 
   // R7b: "today" is the selected child's own centre's calendar day.
   const timeZone = await centerTimeZone(prisma, selected.centerId);
-  const today = todayInTimezone(timeZone);
-  const [{ upcoming, past, homeworkSessions }, purchases, consents] = await Promise.all([
-    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, { hideRoom: selected.workspace, onlyTeachers: selected.onlyTeachers }),
+  const now = new Date();
+  const today = todayInTimezone(timeZone, now);
+  const asked = earlierAsked({ earlier: rawParams.earlier, date: dateFilter }, today);
+  const [{ upcoming, past, earlier, older, newer, homeworkSessions }, purchases] = await Promise.all([
+    loadChildSchedule(selected.centerId, selected.studentProfileId, timeZone, locale, {
+      hideRoom: selected.workspace,
+      onlyTeachers: selected.onlyTeachers,
+      earlierDays: asked.days,
+      now,
+    }),
     // AA14 (A2): the child's purchases at every place they study at — one read per place, joined here (rule 1).
     Promise.all(
       sameChild(session.children, selected).map(async (place) => {
@@ -306,14 +343,6 @@ export default async function ParentPage({
         return rows.map((row) => ({ ...row, place: place.centerName, zone }));
       }),
     ).then((lists) => lists.flat().sort((a, b) => b.soldAt.getTime() - a.soldAt.getTime())),
-    // GO1 (D-GO1-9): what each of the child's branches has on record about the parent's
-    // consent — a branch's own record, so one read per branch; never a private workspace.
-    Promise.all(
-      sameChild(session.children, selected)
-        // ADD7: only a parent the child, the branch or a code brought is asked for it, never one a teacher's number did.
-        .filter((place) => !place.workspace && place.onlyTeachers === null)
-        .map(async (place) => ({ place, consent: await consentForChild(prisma, place.centerId, place.studentProfileId) })),
-    ),
   ]);
   const tNow = await getTranslations("ScheduleNow");
   const homeworkHref = (sessionId: string) =>
@@ -346,7 +375,38 @@ export default async function ParentPage({
     }));
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;
-  const pastFiltered = dateFilter ? past.filter((row) => dateKey(row.date) === dateFilter) : past;
+  // A day further back than the list goes: its own sessions, read for that day.
+  const pastFiltered = dateFilter ? [...past.filter((row) => dateKey(row.date) === dateFilter), ...earlier] : past;
+  const pastRow = (row: PastRow) => (
+    <div
+      key={row.sessionId}
+      className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
+    >
+      <div className="min-w-0">
+        <SessionTitleLink href={ROUTES.parentSession(row.sessionId, selected.studentProfileId)}>
+          {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
+        </SessionTitleLink>
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
+          <span>{row.teacherName}</span>
+          <span>{formatDate(row.date, locale)}</span>
+          <span>{formatTime(row.startTime, locale)}</span>
+          {row.isDropIn ? <span>{t("dropIn")}</span> : null}
+          {row.payment ? <span>{childPaymentText(row.payment, t, locale)}</span> : null}
+        </p>
+        {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
+        <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
+        <SessionNoteDetail note={row.note} />
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
+        {homeworkLink(row.sessionId)}
+        <SessionKindBadge kind={row.kind} />
+        {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
+        <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
+          {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}
+        </Badge>
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -358,22 +418,6 @@ export default async function ParentPage({
           {t("noBranch", { names: withoutBranch.map((child) => child.childName).join(locale === "ar" ? "، " : ", ") })}
         </FormMessage>
       ) : null}
-
-      {/* GO1 (D-GO1-9): the portal's one write — only while a branch waits for it. */}
-      {consents.map(({ place, consent }) =>
-        consent?.state === "missing" ? (
-          <ChildConsentRequest
-            key={place.studentProfileId}
-            studentProfileId={place.studentProfileId}
-            child={place.childName}
-            branch={place.centerName}
-          />
-        ) : consent?.state === "received" && consent.at ? (
-          <p key={place.studentProfileId} className="text-xs text-text-secondary">
-            {t("consent.received", { child: place.childName, branch: place.centerName, date: formatDate(consent.at, locale) })}
-          </p>
-        ) : null,
-      )}
 
       {/* AA12 (T51, D-AA12-9): the child's session running now, at the top. */}
       <ScheduleNow rows={nowRows} heading="parent" />
@@ -448,47 +492,34 @@ export default async function ParentPage({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("pastTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {pastFiltered.length === 0 ? (
-              <EmptyState compact icon={<History />} title={t("pastEmpty")} description={t("pastEmptyHint")} />
-            ) : (
-              pastFiltered.map((row) => (
-                <div
-                  key={row.sessionId}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
-                >
-                  <div className="min-w-0">
-                    <SessionTitleLink href={ROUTES.parentSession(row.sessionId, selected.studentProfileId)}>
-                      {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </SessionTitleLink>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-                      <span>{row.teacherName}</span>
-                      <span>{formatDate(row.date, locale)}</span>
-                      <span>{formatTime(row.startTime, locale)}</span>
-                      {row.isDropIn ? <span>{t("dropIn")}</span> : null}
-                      {row.payment ? <span>{childPaymentText(row.payment, t, locale)}</span> : null}
-                    </p>
-                    {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
-                    <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
-                    <SessionNoteDetail note={row.note} />
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
-                    {homeworkLink(row.sessionId)}
-                    <SessionKindBadge kind={row.kind} />
-                    {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
-                    <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
-                      {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}
-                    </Badge>
-                  </div>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+        {/* UP1 (D-UP1-6): the last 7 days; the rest a month at a time, under it. */}
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("pastTitle")}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {pastFiltered.length === 0 ? (
+                <EmptyState compact icon={<History />} title={t("pastEmpty")} description={t("pastEmptyHint")} />
+              ) : (
+                pastFiltered.map(pastRow)
+              )}
+            </CardContent>
+          </Card>
+          {dateFilter ? null : (
+            <EarlierSessions
+              month={asked.month}
+              older={older}
+              newer={newer}
+              href={(month) => {
+                const child = `${ROUTES.parentHome}?child=${encodeURIComponent(selected.studentProfileId)}`;
+                return month ? `${child}&earlier=${month}` : child;
+              }}
+            >
+              {earlier.map(pastRow)}
+            </EarlierSessions>
+          )}
+        </div>
 
         <ChildPurchasesCard childName={selected.childName} purchases={purchases} />
       </ResultsRegion>

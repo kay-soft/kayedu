@@ -21,6 +21,7 @@ import { CutExample } from "@/components/shared/cut-field";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,7 @@ import type { CatalogAdminRow, CatalogUsage } from "@/lib/db/catalog-admin";
 import { piastresToInputValue } from "@/lib/money";
 import { foldSearchText } from "@/lib/search";
 import { cn } from "@/lib/utils";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 type Kind = CatalogAdminRow["kind"];
 
@@ -212,10 +213,18 @@ function CatalogRow({ row, total }: { row: CatalogAdminRow; total: number }) {
     toggleCatalogEntryAction,
     IDLE_CATALOG_ADMIN_ACTION_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(toggleState, { success: () => tToast("saved"), error: (key) => tErrors(key) });
   const [deleteState, deleteAction, deletePending] = useGuardedActionState(
     deleteCatalogEntryAction,
     IDLE_CATALOG_ADMIN_ACTION_STATE,
   );
+  useActionFeedback(deleteState, {
+    success: () => tToast("deleted"),
+    // In use: the row says by what too, and offers Deactivate instead.
+    error: (key, answer) =>
+      key === "inUse" ? t("deleteBlocked", { parts: answer.usage ? usageParts(answer.usage, t).join(" · ") : "" }) : tErrors(key),
+  });
 
   // A finished deactivate flips `row.active` (the page revalidates), which is
   // what closes its confirmation: the panel only shows for an active entry.
@@ -347,7 +356,7 @@ function CatalogRow({ row, total }: { row: CatalogAdminRow; total: number }) {
 
       {blockers.length > 0 ? (
         <div className="flex flex-col gap-2">
-          <FormMessage>{t("deleteBlocked", { parts: blockers.join(" · ") })}</FormMessage>
+          <FormMessage silent>{t("deleteBlocked", { parts: blockers.join(" · ") })}</FormMessage>
           {row.active ? (
             <form action={toggleAction}>
               <input type="hidden" name="locale" value={locale} />
@@ -361,7 +370,7 @@ function CatalogRow({ row, total }: { row: CatalogAdminRow; total: number }) {
           ) : null}
         </div>
       ) : null}
-      {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+      {error ? <FormMessage silent>{tErrors(error)}</FormMessage> : null}
     </li>
   );
 }
@@ -408,6 +417,8 @@ function MoveGradeButton({
   const locale = useLocale();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [state, action, pending] = useGuardedActionState(moveCatalogGradeAction, IDLE_CATALOG_ADMIN_ACTION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("orderSaved"), error: (key) => errorLabel(key) });
   useEffect(() => {
     // The row moved in the list; keep the keyboard where it was.
     if (state.status === "moved") buttonRef.current?.focus();
@@ -458,6 +469,8 @@ function EntryDialog({
     mode === "create" ? createCatalogEntryAction : updateCatalogEntryAction,
     IDLE_CATALOG_ADMIN_ACTION_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: (status) => tToast(status === "created" ? "added" : "saved") });
   useEffect(() => {
     if (state.status === "created" || state.status === "saved") onOpenChange(false);
   }, [state.status, onOpenChange]);
@@ -484,7 +497,7 @@ function EntryDialog({
         <input type="hidden" name="kind" value={kind} />
         {row ? <input type="hidden" name="id" value={row.id} /> : null}
 
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
 
         <FieldGrid>
           <Field id={`${idPrefix}-name-en`} label={t("fields.nameEn")} error={fieldError("nameEn")}>

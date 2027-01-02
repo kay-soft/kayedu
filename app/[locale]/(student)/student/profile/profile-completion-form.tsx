@@ -10,10 +10,10 @@ import {
   type GradeOption,
   type StudentValues,
 } from "@/components/center/student-fields";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_STUDENT_STATE } from "@/lib/validation/student";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
@@ -56,6 +56,8 @@ function ProfileCompletionFormFields({
     completeStudentProfileAction,
     IDLE_STUDENT_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("saved"), redirected: () => tToast("saved") });
   useDraftSaved(state.status ? state : null);
 
   return (
@@ -73,8 +75,6 @@ function ProfileCompletionFormFields({
         <input type="hidden" name="centerId" value={centerId} />
         <input type="hidden" name="studentProfileId" value={studentProfileId} />
 
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-
         <PersonFields idPrefix="profile" values={name} fieldErrors={state.fieldErrors} ownProfile />
         <ContactFields idPrefix="profile" values={contact} fieldErrors={state.fieldErrors} ownProfile />
         <StudentFields
@@ -86,6 +86,7 @@ function ProfileCompletionFormFields({
           noneLabel={noneLabel}
         />
 
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <SubmitButton className="w-full sm:w-auto">{t("submit")}</SubmitButton>
       </form>
     </div>

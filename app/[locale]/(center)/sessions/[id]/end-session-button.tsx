@@ -7,9 +7,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { endSessionAction } from "@/app/[locale]/(center)/sessions/actions";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * "End session" (R2) — a button that opens a confirmation dialog saying, in
@@ -53,6 +54,8 @@ export function EndSessionButton({
     },
     IDLE_SESSION_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("sessionEnded") });
 
   return (
     <>
@@ -67,7 +70,7 @@ export function EndSessionButton({
       </ActionBarButton>
       {state.error && !open ? (
         <div className="col-span-2 sm:basis-full">
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
         </div>
       ) : null}
 
@@ -87,7 +90,7 @@ export function EndSessionButton({
         <input type="hidden" name="sessionId" value={sessionId} />
         <div className="flex flex-col gap-3">
           <FormMessage tone="warning">{t("irreversible")}</FormMessage>
-          {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+          {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         </div>
       </DialogShell>
     </>

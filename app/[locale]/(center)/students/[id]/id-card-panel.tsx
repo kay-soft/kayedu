@@ -6,10 +6,11 @@ import { Download } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { generateIdCardAction } from "@/app/[locale]/(center)/students/actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * The ID-card panel: the live preview (rendered on the server and passed in as
@@ -39,10 +40,12 @@ export function IdCardPanel({
     generateIdCardAction,
     IDLE_PEOPLE_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("cardCreated") });
 
   return (
     <div className="flex flex-col gap-4">
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
 
       {children}
 
@@ -69,7 +72,7 @@ export function IdCardPanel({
       ) : null}
 
       {state.status === "generated" && state.downloadUrl ? (
-        <FormMessage tone="success">
+        <FormMessage tone="success" silent>
           <a
             href={state.downloadUrl}
             target="_blank"

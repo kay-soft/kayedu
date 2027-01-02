@@ -9,6 +9,7 @@
 import type { PrismaClient } from "@prisma/client";
 
 import { expenseTotals, revenueTotals } from "../../lib/db/analytics.ts";
+import { listActivePaymentMethods } from "../../lib/db/payment-methods.ts";
 import { discountedSplit, type DiscountInput } from "../../lib/money.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../../lib/scheduling.ts";
 import { SPANS, demoPages, emptyOn, spanDays, type DemoPage } from "./demo-pages.ts";
@@ -87,6 +88,8 @@ export async function verifyDemoCenter({ prisma, check, mail }: Input): Promise<
   if (!seededToday) console.log(`    INFO  the center was seeded on ${dateKey(day)}: its "today" is that day. Every page must still open; what has run dry since is only listed. Wipe and seed again for a full day`);
   const names = ["owner.demo", "manager.demo", "receptionist.demo", "accountant.demo", "teacher.demo", "teacher.free", "teacher.private", "assistant.demo", "student.demo", "parent.demo", "student.private", "student.joining"];
   const users = new Map((await prisma.user.findMany({ where: { email: { in: names.map(mail) } }, select: { id: true, email: true } })).map((user) => [user.email, user.id]));
+  const firstMethods = await Promise.all([maadi, heliopolis].map(async (center) => (await listActivePaymentMethods(prisma, center.id))[0]?.name));
+  check("UP1: Maadi's money forms start on Cash, and Heliopolis's on InstaPay, which its Owner put first", firstMethods.join() === "Cash,InstaPay", firstMethods.join());
   check("Its twelve accounts exist", users.size === names.length, `${users.size}`);
   const admin = await prisma.user.findFirst({ where: { isPlatformAdmin: true }, select: { id: true } });
   if (users.size !== names.length || !admin) return;
@@ -223,7 +226,6 @@ async function examples(prisma: PrismaClient, check: Check, { maadi, heliopolis,
     ]],
     ["People", [
       ["teachers with a rating", prisma.sessionRating.groupBy({ by: ["teacherId"], where: { session: { centerId: both } } }).then((rows) => rows.length), 18], ["parents linked", prisma.familyLink.count({ where: { status: "ACTIVE", parentUserId: { in: await linkedParents(prisma, both) } } }), 4],
-      ["consent received", prisma.studentProfile.count({ where: { ...here, guardianConsentNeeded: true, guardianConsentAt: { not: null } } }), 5], ["consent missing", prisma.studentProfile.count({ where: { ...here, guardianConsentNeeded: true, guardianConsentAt: null } }), 3],
       ["a student with a new number", prisma.studentNewNumber.count({ where: { centerId: heliopolis } }), 1], ["inactive students", prisma.studentProfile.count({ where: { ...here, active: false } }), 3], ["blocked students", prisma.studentBlock.count({ where: here }), 2],
       ["whoever was contacted", prisma.studentContact.count({ where: here }), 10], ["students with two parents or more numbers", prisma.studentProfile.count({ where: { ...here, parentAltPhone: { not: null } } }), 10],
     ]],

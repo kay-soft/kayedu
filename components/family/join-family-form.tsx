@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { acceptFamilyCodeAction } from "@/app/[locale]/account/family-actions";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,6 @@ export function JoinFamilyForm({
       }}
     >
       <input type="hidden" name="locale" value={locale} />
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
 
       <Field id={id} label={t("codeLabel")} hint={t("codeHint")} error={fieldError}>
         <Input
@@ -139,6 +139,7 @@ export function JoinFamilyForm({
         />
       </Field>
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       {signedIn ? (
         <Button type="submit" disabled={pending} className="w-full sm:w-fit">
           {pending ? <Spinner /> : <Link2 className="size-4" aria-hidden />}

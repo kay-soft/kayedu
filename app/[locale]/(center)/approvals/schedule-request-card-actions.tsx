@@ -14,7 +14,7 @@ import { DeclineRequest } from "@/app/[locale]/(center)/approvals/teacher-reques
 import { RescheduleDialog } from "@/app/[locale]/(center)/sessions/[id]/session-lifecycle-actions";
 import type { RoomOption } from "@/components/center/room-set-picker";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { RoomLinkPair } from "@/lib/rooms";
@@ -101,7 +101,7 @@ export function BringRequestCardActions({ id, teacher }: { id: string; teacher: 
         />
       </div>
       {state.error ? (
-        <FormMessage className="text-xs">{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</FormMessage>
+        <AnswerMessage answer={state} className="text-xs">{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</AnswerMessage>
       ) : null}
     </div>
   );
@@ -194,9 +194,9 @@ function ApproveAsAsked(
         fields={{ locale, id: props.id }}
       />
       {state.error ? (
-        <FormMessage className="text-xs">
+        <AnswerMessage answer={state} className="text-xs">
           {tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}
-        </FormMessage>
+        </AnswerMessage>
       ) : null}
     </div>
   );

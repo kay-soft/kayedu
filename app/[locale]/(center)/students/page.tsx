@@ -59,7 +59,7 @@ import { STUDENT_BULK_MAX, type StudentBulkAct } from "@/lib/validation/student-
  *
  * Y7 (D-Y07): filters in the URL (T4) — `?status=` (Active by default,
  * Inactive, All), `?grade=` and (AA4) `?system=` (what this branch has on file) in the
- * filter row, with (GO1) `?consent=missing`; a sheet on a phone; "Grade differs from account" is a toggle
+ * filter row; a sheet on a phone; "Grade differs from account" is a toggle
  * chip in the header beside Promote students, with its count.
  *
  * ADD7 (decision 8): `?teacher=`, `?class=` and `?private=1`, alone or together;
@@ -69,7 +69,7 @@ import { STUDENT_BULK_MAX, type StudentBulkAct } from "@/lib/validation/student-
 export default async function StudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string; system?: string; consent?: string; teacher?: string; class?: string; private?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string; system?: string; teacher?: string; class?: string; private?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
@@ -82,7 +82,6 @@ export default async function StudentsPage({
     status: statusParam,
     grade: gradeParam,
     system: systemParam,
-    consent: consentParam,
     teacher: teacherParam,
     class: classParam,
     private: privateParam,
@@ -110,8 +109,6 @@ export default async function StudentsPage({
   // Only a grade this branch has on its list filters anything; a stale id is ignored.
   const grade = grades.some((row) => row.id === gradeParam) ? gradeParam! : "";
   const system = systems.some((row) => row.id === systemParam) ? systemParam! : "";
-  // GO1 (D-GO1-7): a guardian's consent is needed here and not received.
-  const consentMissing = consentParam === "missing";
   // ADD7: a teacher with a class here, and one of their classes. A stale or foreign id filters nothing.
   const teacher = teacherNames.has(teacherParam ?? "") ? teacherParam! : "";
   const classes = teacher ? allClasses.filter((row) => row.teacherId === teacher) : allClasses;
@@ -122,7 +119,6 @@ export default async function StudentsPage({
     status,
     gradeId: grade || null,
     educationSystemId: system || null,
-    consentMissing,
     place: { centerId: ctx.center.id, teacherUserId: teacher || null, classGroupId: classGroup || null },
     privateOnly,
   });
@@ -195,7 +191,6 @@ export default async function StudentsPage({
     status?: string;
     grade?: string;
     system?: string;
-    consentMissing?: boolean;
     teacher?: string;
     classGroup?: string;
     privateOnly?: boolean;
@@ -208,7 +203,6 @@ export default async function StudentsPage({
     if (state.status && state.status !== "active") params.set("status", state.status);
     if (state.grade) params.set("grade", state.grade);
     if (state.system) params.set("system", state.system);
-    if (state.consentMissing) params.set("consent", "missing");
     if (state.teacher) params.set("teacher", state.teacher);
     if (state.classGroup) params.set("class", state.classGroup);
     if (state.privateOnly) params.set("private", "1");
@@ -216,13 +210,13 @@ export default async function StudentsPage({
     const qs = params.toString();
     return qs ? `${ROUTES.centerStudents}?${qs}` : ROUTES.centerStudents;
   };
-  const inUse: ListState = { gradeDiffers, status, grade, system, consentMissing, teacher, classGroup, privateOnly };
+  const inUse: ListState = { gradeDiffers, status, grade, system, teacher, classGroup, privateOnly };
   const buildHref = (targetPage: number) => listHref({ ...inUse, page: targetPage });
   // The chip toggles its own param and keeps the search and the filters.
   const gradeDiffersHref = listHref({ ...inUse, gradeDiffers: !gradeDiffers });
   // Reset clears the filter row; the search and the chip stay.
   const resetHref = listHref({ gradeDiffers });
-  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "" || system !== "" || consentMissing || teacher !== "" || classGroup !== "" || privateOnly;
+  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "" || system !== "" || teacher !== "" || classGroup !== "" || privateOnly;
   const className = (row: (typeof allClasses)[number]) => classDisplayName(locale, row);
 
   return (
@@ -310,7 +304,6 @@ export default async function StudentsPage({
             grades={grades.map(toOption)}
             system={system}
             systems={systems.map(toOption)}
-            consentMissing={consentMissing}
             teacher={teacher}
             teachers={[...teacherNames].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, locale))}
             classGroup={classGroup}

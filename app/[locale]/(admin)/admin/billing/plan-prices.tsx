@@ -8,7 +8,7 @@ import { IDLE_BILLING_STATE } from "@/app/[locale]/(admin)/admin/billing/action-
 import { setPlanPricesAction } from "@/app/[locale]/(admin)/admin/billing/actions";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { PlanPrice } from "@/components/shared/plan-price";
 import { Button } from "@/components/ui/button";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -70,7 +70,7 @@ function PricesDialog({ open, onOpenChange, plans }: { open: boolean; onOpenChan
     >
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-6">
-        {state.error ? <FormMessage>{said(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{said(state.error)}</AnswerMessage> : null}
         {PLAN_AUDIENCES.map((audience) => (
           <fieldset key={audience} className="flex min-w-0 flex-col gap-4">
             <legend className="mb-3 text-base font-semibold text-text-primary">{t(audience)}</legend>

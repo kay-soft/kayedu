@@ -8,16 +8,15 @@ import { CodeWaitText, useSecondsLeft } from "@/components/auth/code-wait";
 import { PhoneCodeField } from "@/components/auth/phone-code-field";
 import { TestCodeBox } from "@/components/auth/test-code-box";
 import { TurnstileField } from "@/components/auth/turnstile-field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
 import { SubmitButton } from "@/components/shared/submit-button";
-import { notify } from "@/components/ui/toast";
 import { useRouter } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
 import type { CodeWait } from "@/lib/phone-code/wait";
 import { ROUTES } from "@/lib/routes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { IDLE_CONFIRM_PHONE_STATE, IDLE_SEND_CODE_STATE, confirmPhoneSchema } from "@/lib/validation/phone-code";
 
@@ -43,7 +42,10 @@ export function ConfirmPhoneForm({ phone, next, fromAccount, codeWaiting, startW
   const locale = useLocale();
   const router = useRouter();
   const [sent, send, sending] = useGuardedActionState(sendPhoneCodeAction, IDLE_SEND_CODE_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(sent, { success: (status) => (status === "sent" ? tToast("codeSent") : null) });
   const [state, confirm, confirming] = useGuardedActionState(confirmPhoneAction, IDLE_CONFIRM_PHONE_STATE);
+  useActionFeedback(state, { success: (status) => (status === "confirmed" ? t("confirmed") : null) });
   const [code, setCode] = useState("");
   // Once a code went out its form stays, whatever "Send a new code" answers.
   const [asked, setAsked] = useState(codeWaiting);
@@ -57,10 +59,9 @@ export function ConfirmPhoneForm({ phone, next, fromAccount, codeWaiting, startW
   useEffect(() => {
     if (state.status !== "confirmed" || done.current) return;
     done.current = true;
-    notify("success", t("confirmed"));
     router.replace(state.href ?? "/");
     router.refresh();
-  }, [state, router, t]);
+  }, [state, router]);
 
   const sendCode = (formData: FormData) => {
     formData.set("locale", locale);
@@ -72,7 +73,7 @@ export function ConfirmPhoneForm({ phone, next, fromAccount, codeWaiting, startW
       <p className="text-sm text-text-secondary">
         {t.rich(!asked ? "willSendTo" : sent.onScreen ? "testModeFor" : "sentTo", { phone: () => <Ltr className="font-semibold text-text-primary">{formatPhone(phone)}</Ltr> })}
       </p>
-      {sent.error ? <FormMessage>{tErrors(sent.error)}</FormMessage> : null}
+      {sent.error ? <AnswerMessage answer={sent}>{tErrors(sent.error)}</AnswerMessage> : null}
 
       {asked ? (
         <>
@@ -80,8 +81,8 @@ export function ConfirmPhoneForm({ phone, next, fromAccount, codeWaiting, startW
           <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
             <input type="hidden" name="locale" value={locale} />
             <input type="hidden" name="next" value={next} />
-            {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
             <PhoneCodeField id="phone-code" value={code} onChange={setCode} error={codeError ? tErrors(codeError) : undefined} />
+            {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
             <SubmitButton className="w-full" pending={confirming || state.status === "confirmed"}>
               {t("confirm")}
             </SubmitButton>

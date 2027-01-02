@@ -8,10 +8,11 @@ import { shrinkImageForUpload } from "@/components/center/resize-image";
 import { ComingSoonNote } from "@/components/shared/coming-soon-note";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 import { IDLE_ACTION_STATE, type ActionState } from "@/lib/validation/form";
 
 type Kind = "teacherPhoto" | "classCover";
@@ -65,12 +66,13 @@ export function ImageUploadForm({
 
   if (!enabled) return <ComingSoonNote />;
 
-  const error = state.error ?? removeState.error;
+  const answer = newestAnswer(state, removeState);
+  const error = answer.error;
 
   return (
     <div className="flex flex-col gap-3">
       {error ? (
-        <FormMessage>{tMedia.has(`errors.${error}`) ? tMedia(`errors.${error}`) : tMedia("errors.failed")}</FormMessage>
+        <AnswerMessage answer={answer}>{tMedia.has(`errors.${error}`) ? tMedia(`errors.${error}`) : tMedia("errors.failed")}</AnswerMessage>
       ) : null}
 
       <form

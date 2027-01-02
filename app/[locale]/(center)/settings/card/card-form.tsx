@@ -10,6 +10,7 @@ import {
   ElementControls,
   RemoveButton,
 } from "@/app/[locale]/(center)/settings/card/card-style-controls";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ import {
 } from "@/lib/id-card";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { cn } from "@/lib/utils";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
@@ -125,6 +126,7 @@ function CardLayoutFormFields({
     saveCardLayoutAction,
     IDLE_ACTION_STATE,
   );
+  useActionFeedback(state, { success: () => tCommon("saved") });
   // AA3: the layout survives a language switch; a save starts the draft over.
   useDraftSaved(state.status === "saved" ? state : null);
   const [elements, setElements] = useDraftState<ElementMap>("elements", initialElements);
@@ -358,12 +360,8 @@ function CardLayoutFormFields({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="cardLayout" value={layoutJson} />
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       {state.fieldErrors?.cardLayout ? (
         <FormMessage>{tErrors(state.fieldErrors.cardLayout)}</FormMessage>
-      ) : null}
-      {state.status === "saved" ? (
-        <FormMessage tone="success">{tCommon("saved")}</FormMessage>
       ) : null}
 
       <Card>
@@ -580,6 +578,7 @@ function CardLayoutFormFields({
             resetLabel={t("colors.resetToTheme")}
           />
 
+          {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
           <div className="flex flex-col gap-2 sm:flex-row">
             <SubmitButton className="w-full sm:w-auto">
               {tCommon("save")}

@@ -8,6 +8,7 @@ import {
   previewWorkspaceShareCodeAction,
   redeemWorkspaceShareCodeAction,
 } from "@/app/[locale]/(auth)/workspace-join-actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -77,6 +78,7 @@ export function JoinWorkspaceForm({
   const [dismissed, setDismissed] = useState<WorkspaceJoinState | null>(null);
   const [lastStep, setLastStep] = useState<"preview" | "redeem">("preview");
   const [preview, previewAction, previewPending] = useGuardedActionState(previewWorkspaceShareCodeAction, IDLE_WORKSPACE_JOIN_STATE);
+  useActionFeedback(preview, { error: (key) => tErrors(key) });
   const [redeem, redeemAction, redeemPending] = useGuardedActionState(redeemWorkspaceShareCodeAction, IDLE_WORKSPACE_JOIN_STATE);
   useActionFeedback(redeem, { success: (status) => (status === "joined" ? t("joined") : null) });
 
@@ -179,7 +181,7 @@ export function JoinWorkspaceForm({
       }}
     >
       <input type="hidden" name="locale" value={locale} />
-      {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+      {error ? <AnswerMessage answer={lastStep === "redeem" ? redeem : preview}>{tErrors(error)}</AnswerMessage> : null}
 
       <Field id={id} label={t("codeLabel")} hint={t("codeHint")} error={fieldError}>
         <Input

@@ -126,7 +126,7 @@ function nameKeys(row: { firstName: string | null; lastName: string | null; firs
  * **A parent of a private student is not named to the branch** (decision 1: it
  * gets no parent). Of these deeds on a student's record, the ones done by someone
  * the branch knows only as that student's parent: not staff here, and not the
- * student. The Audit trail and the consent card then say "A parent". ADD7
+ * student. The Audit trail then says "A parent". ADD7
  * (D-ADD7-16): so does what they did before the student became the center's own,
  * and what a parent does whom only the teacher's number let in (`namedToBranch`).
  */

@@ -21,7 +21,6 @@ const ELSEWHERE: readonly ((key: string) => string | null)[] = [
   (key) => `AdminBilling.cycles.${key}`,
   (key) => `AdminBilling.methods.${key}`,
   (key) => `Assistants.presets.${key}.label`,
-  (key) => `Students.consent.method.${key}`,
   (key) => `Settings.permissions.${key}`,
   (key) => under(key, "permission_", (rest) => `Settings.permissions.actions.${rest}`),
   (key) => under(key, "assistant_", (rest) => `Assistants.permissions.${rest.replaceAll("_", ".")}.label`),

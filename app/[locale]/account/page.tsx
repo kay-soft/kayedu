@@ -39,7 +39,7 @@ import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
-import { accountTabsFor } from "@/lib/db/account-tabs";
+import { accountOffersFor, accountTabsFor } from "@/lib/db/account-tabs";
 import { prisma } from "@/lib/db/client";
 import { asksAboutChildren } from "@/lib/db/parents";
 import { alsoStudiesState } from "@/lib/db/phone-questions";
@@ -82,16 +82,17 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   const active = openAccountTab(tab, tabs);
   if (active === null) return redirect({ href: accountTabPath("profile", { from: origin }), locale });
 
-  const [frame, t] = await Promise.all([
+  const [frame, t, offers] = await Promise.all([
     experience === ACCOUNT_HUB_HINT ? null : shellFrameFor(experience),
     getTranslations("Account"),
+    accountOffersFor(prisma, user),
   ]);
 
   const body = (
       // `dense` (docs/04 §15): the page's controls may be 40px from md.
       <div className="dense flex flex-col gap-6">
         <PageHeader title={t("title")} description={t("description")} />
-        <AccountTabs tabs={tabs} active={active} from={origin} />
+        <AccountTabs tabs={tabs} offers={offers} active={active} from={origin} />
         {/* Keyed: a tab opens as it is saved, never with what another one held. */}
         <ResultsRegion key={active} className="flex flex-col gap-6">
           <OpenTab tab={active} tabs={tabs} user={user} />

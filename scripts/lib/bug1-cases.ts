@@ -164,10 +164,9 @@ export function paidWithPureCases(check: Check): void {
   const lost = createSessionSettlementSchema.safeParse({ locale: "en" });
   check("…and a form with no session is still \"not found\", as before", !lost.success && payoutFormError(lost.error) === "notFound");
   check(
-    "A money-out form starts on Cash by name, whatever its case or place; with Cash renamed, on the oldest; with none, on nothing",
-    defaultPayoutMethodId([{ id: "1", name: "InstaPay" }, { id: "2", name: "CASH " }]) === "2" &&
-      defaultPayoutMethodId([{ id: "1", name: "Front desk" }, { id: "2", name: "InstaPay" }]) === "1" &&
-      defaultPayoutMethodId([]) === "",
+    // UP1 (D-UP1-4), OLD -> NEW: "starts on Cash by name" -> "starts on the first of the branch's own list, every time".
+    "A money form starts on the first method of the branch's own list, whatever its name; with none, on nothing",
+    defaultPayoutMethodId([{ id: "1" }, { id: "2" }]) === "1" && defaultPayoutMethodId([]) === "",
   );
 }
 

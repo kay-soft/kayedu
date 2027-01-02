@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
+import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -35,6 +36,7 @@ export function SubmitButton({
   value?: string;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
 }) {
+  const t = useTranslations("Shared");
   const status = useFormStatus();
   const pending = pendingProp ?? status.pending;
 
@@ -51,6 +53,7 @@ export function SubmitButton({
     >
       {pending ? <Spinner /> : null}
       {pending && pendingLabel ? pendingLabel : children}
+      {pending && !pendingLabel ? <span className="sr-only">{t("working")}</span> : null}
     </Button>
   );
 }

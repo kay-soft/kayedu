@@ -27,11 +27,11 @@ import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { PriceAndCutFields } from "@/components/shared/cut-field";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { Button } from "@/components/ui/button";
-import { notify } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -394,7 +394,7 @@ function WorkbookFormDialog({
       <WorkbookScopeFields />
       {initial ? <input type="hidden" name="id" value={initial.id} /> : <input type="hidden" name="kind" value={kind} />}
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error, state.errorValues)}</AnswerMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
         <Field id="workbook-title" label={t("title")} error={err("title")}>
@@ -599,7 +599,7 @@ function StockDialog({
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="kind" value={kind} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error, state.errorValues)}</AnswerMessage> : null}
         {restock?.inactive ? <FormMessage tone="info">{t("reactivates")}</FormMessage> : null}
         <Field id="stock-quantity" label={t("quantity")} error={errorText(fieldErrors?.quantity, state.errorValues)}>
           <Input id="stock-quantity" name="quantity" type="text" inputMode="numeric" dir="ltr" required autoComplete="off" autoFocus />
@@ -861,7 +861,7 @@ function SellDialog({
       {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}
       <input type="hidden" name="studentProfileId" value={buyerKind === "student" ? (student?.id ?? "") : ""} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error, state.errorValues)}</AnswerMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
         {/* Y14 — on a session page: which of the session's workbooks. */}
@@ -1150,17 +1150,12 @@ function VoidSaleDialog({
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
       const next = await scope.voidSale(previous, formData);
-      // CP-B: the toast is raised here, not from an effect on `state` — closing
-      // the dialog (and the voided row dropping its Void button) unmounts this
-      // component in the same render that brings the result.
-      if (next.status) {
-        notify("success", tToast("voided"));
-        onOpenChange(false);
-      }
+      if (next.status) onOpenChange(false);
       return next;
     },
     IDLE_WORKBOOK_STATE,
   );
+  useActionFeedback(state, { success: () => tToast("voided") });
 
   return (
     <DialogShell
@@ -1186,7 +1181,7 @@ function VoidSaleDialog({
       <WorkbookScopeFields />
       <input type="hidden" name="saleId" value={saleId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <Field id="void-reason" label={t("reason")} error={errorText(state.fieldErrors?.reason)}>
           <Input id="void-reason" name="reason" maxLength={WORKBOOK_NOTE_MAX} required autoComplete="off" autoFocus />
         </Field>
@@ -1288,7 +1283,7 @@ function PayTeacherDialog({
       <MutationIdField />
       <input type="hidden" name="workbookId" value={workbookId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error, state.errorValues)}</AnswerMessage> : null}
         <Choice
           label={t("kind")}
           name="kind"
@@ -1422,7 +1417,7 @@ function DeleteWorkbookDialog({
       <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error, state.errorValues)}</AnswerMessage> : null}
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-text-secondary">
           <li>{t("keeps")}</li>
           <li>{t("leaves")}</li>
@@ -1524,7 +1519,7 @@ function SellAtDialog({
       <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <Choice
           label={t("label")}
           name="sellAt"

@@ -27,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * The teacher's Earnings, for their assistant (W8d, D-W41 item 9) —
  * `analytics.view` only (the Full preset), read-only: the teacher page's own
  * reads (`teacherEarnings`) over the sources `assistantCan` grants it — each
- * branch where the teacher holds `analytics.own.view` and allows assistants,
+ * branch where the teacher holds `analytics.own.view`,
  * each of the teacher's workspaces — under the assistant's windows (D-W19):
  * the stricter of the branch's teacher window and `teacherHistoryDays` at a
  * branch, `teacherHistoryDays` in a workspace. **No paid-out split** — an

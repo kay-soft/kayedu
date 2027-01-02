@@ -56,7 +56,7 @@ const STATUS_BADGE = {
  * `students.phones`, also a number the teacher has themselves, from the
  * teacher's own copy (`lib/db/private-contacts.ts` asks for the permission). Found at
  * the branch that holds it among those granting `classes.view`; another
- * teacher's class, or one at a branch with assistants off, is a 404. With
+ * teacher's class is a 404. With
  * `assessments.manage` there it also offers New exam and, per session, Add
  * homework — links into the assessment builder, which re-checks everything.
  * Y10 (D-Y10): with `requests.manage` there, the teacher's schedule requests —

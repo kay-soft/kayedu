@@ -6,7 +6,7 @@ import { ACCOUNTS } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t } from "./support/i18n";
 import { signUp, signUpProjectOnly } from "./support/signup";
-import { dayFromToday, field, fillNamePair, firstDetailLink, openDialog } from "./support/ui";
+import { dayFromToday, expectToast, field, fillNamePair, firstDetailLink, openDialog } from "./support/ui";
 
 /**
  * Journey 8 — the parent (SYS Part A, F3): the child selector and the
@@ -166,7 +166,7 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await page.goto(`/${appLocale}/family/join#${code.replace("-", "")}`);
   await expect(page.getByLabel(field(msg("Family.join.codeLabel")))).toHaveValue(code.replace("-", ""));
   await page.getByRole("button", { name: msg("Family.join.submit") }).click();
-  await expect(page.getByText(msg("Family.errors.alreadyLinked")).or(page.getByText(msg("Family.errors.invalidCode")))).toBeVisible();
+  await expect(page.getByText(msg("Family.errors.alreadyLinked")).or(page.getByText(msg("Family.errors.invalidCode"))).first()).toBeVisible();
 
   // GO3B (D-GO3B-6): the branch removes the parent — it closes itself, and the
   // parent's page has no branch to show.
@@ -175,6 +175,7 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await row.getByRole("button", { name: msg("Family.branch.revoke"), exact: true }).click();
   await row.getByLabel(field(msg("Family.branch.reason"))).fill("e2e");
   await row.getByRole("button", { name: msg("Family.branch.revoke"), exact: true }).click();
+  await expectToast(manager, msg("Toasts.familyAccessRemoved"));
   await expect(row).toHaveCount(0);
   await page.goto(`/${appLocale}/parent`);
   await expect(page.getByText(msg("ParentPortal.noBranchTitle"))).toBeVisible();
@@ -186,7 +187,8 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await page.getByRole("button", { name: msg("Family.parent.unlink") }).first().click();
   await openDialog(page).getByRole("button", { name: msg("Family.parent.unlink") }).click();
   // Wait for the outcome (the child's row gives way to the empty card): navigating at once can
-  // abort the request in flight. (Not the toast: the button that owns it unmounts with its row.)
+  // abort the request in flight. The toast is there although its button went with the row (UP1).
+  await expectToast(page, msg("Toasts.familyUnlinked"));
   await expect(page.getByText(msg("Family.parent.noChildren"))).toBeVisible();
   await page.goto(`/${appLocale}/parent`);
   await expect(page.getByText(msg("ParentPortal.noChildren"))).toBeVisible();

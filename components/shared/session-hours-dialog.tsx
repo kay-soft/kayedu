@@ -5,6 +5,7 @@ import { CalendarClock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { CutExample, CutField } from "@/components/shared/cut-field";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
@@ -76,6 +77,7 @@ export function SessionHoursDialog({
   pending,
   hiddenFields,
   errorText,
+  answer,
   error,
   fieldErrors = {},
   busy,
@@ -93,6 +95,8 @@ export function SessionHoursDialog({
   pending: boolean;
   /** The caller's own ids (the locale, the workspace …) — the session's id and date are added here. */
   hiddenFields: ReactNode;
+  /** The action's answer: each refusal is said once (UP1). */
+  answer: object;
   /** The caller's translation of an error key. */
   errorText: (key: string) => string | undefined;
   error?: string;
@@ -165,7 +169,7 @@ export function SessionHoursDialog({
       <input type="hidden" name="sessionId" value={session.sessionId} />
 
       <div className="flex flex-col gap-3">
-        {error && !SHOWN_ELSEWHERE.has(error) ? <FormMessage>{errorText(error)}</FormMessage> : null}
+        {error && !SHOWN_ELSEWHERE.has(error) ? <AnswerMessage answer={answer}>{errorText(error)}</AnswerMessage> : null}
 
         {session.live ? (
           <>

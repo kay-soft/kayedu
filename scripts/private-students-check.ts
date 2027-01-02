@@ -764,7 +764,6 @@ async function pages(w: FamilyWorld, study: StudyCatalog) {
     await closeSession(prisma, s.at.id, before.id, { closedBy: s.owner.id });
   }
   await closeSession(prisma, s.at.id, past.id, { closedBy: s.owner.id });
-  await prisma.studentProfile.update({ where: { id: linked!.id }, data: { guardianConsentNeeded: true } });
   const membership = await prisma.membership.findFirstOrThrow({ where: { centerId: s.at.id, userId: s.teacher.id } });
   const admin = await w.person("pages-admin");
   await prisma.user.update({ where: { id: admin.id }, data: { isPlatformAdmin: true } });
@@ -792,7 +791,6 @@ async function pages(w: FamilyWorld, study: StudyCatalog) {
     { key: "approvals", userId: s.owner.id, locale, file: `${C}/approvals/page.tsx`, search: { tab: "privateStudents" } },
     { key: "audit", userId: s.owner.id, locale, file: `${C}/audit/page.tsx` },
     { key: "paper linked", userId: s.owner.id, locale, file: `${P}/students/[id]/paper/page.tsx`, params: { id: linked!.id } },
-    { key: "consent", userId: s.owner.id, locale, file: `${P}/students/[id]/consent/page.tsx`, params: { id: linked!.id } },
     { key: "card", userId: s.owner.id, locale, file: `${P}/students/[id]/card/page.tsx`, params: { id: linked!.id } },
     { key: "report", userId: s.owner.id, locale, file: `${P}/students/[id]/report/page.tsx`, params: { id: linked!.id } },
     { key: "report class", userId: s.owner.id, locale, file: `${P}/classes/[id]/report/page.tsx`, params: { id: s.mine.id } },

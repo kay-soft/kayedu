@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { Role } from "@prisma/client";
 
 import { savePermissionMatrixAction } from "@/app/[locale]/(center)/settings/actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
@@ -134,8 +134,6 @@ function PermissionMatrixFormFields({
           <input key={key} type="hidden" name={`grant__${key}`} value="on" />
         ))}
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-
       <p className="text-xs text-text-secondary">{t("lockedNote")}</p>
 
       {/* Table from md up (docs/04 §6). The header row and the action column
@@ -233,7 +231,12 @@ function PermissionMatrixFormFields({
       {/* Explicit save with the number of changes (docs/04 §11.2) — a grid
           that wrote on every tick would turn a mis-click into a privilege
           change. It stays in view at the foot of a long matrix. */}
-      <div className="sticky bottom-0 z-10 short:static flex flex-col gap-2 bg-canvas/95 py-2 backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+      <div data-bottom-bar="" className="sticky bottom-0 z-10 short:static flex flex-col gap-2 bg-canvas/95 py-2 backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+        {state.error ? (
+          <div className="sm:me-auto">
+            <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
+          </div>
+        ) : null}
         <SubmitButton className="w-full sm:w-auto" disabled={changes === 0}>
           {changes > 0 ? t("saveMatrixCount", { count: changes }) : t("saveMatrix")}
         </SubmitButton>

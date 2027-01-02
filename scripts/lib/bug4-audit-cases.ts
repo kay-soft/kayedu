@@ -36,6 +36,8 @@ const actions = [...new Set([...written.keys()].flatMap(spelled))].sort();
 
 /** Rows no code writes any more; the ones already stored are still read. */
 const OLD_ACTIONS: readonly string[] = [
+  // UP1 (D-UP1-3): the consent is gone, its old rows still read.
+  "student.consent",
   "account.claim.approve",
   "account.claim.reject",
   "parentLink.verify",
@@ -143,8 +145,8 @@ const VARIANTS: Readonly<Record<string, readonly [string, string, Payload, Paylo
   student_unblock__teacher: ["student.unblock", "StudentBlock", { scope: "TEACHER", refId: "x" }, null],
   student_consent__needed: ["student.consent", "StudentProfile", { needed: null, method: null }, { needed: true, method: null }],
   student_consent__notNeeded: ["student.consent", "StudentProfile", { needed: true, method: null }, { needed: false, method: null }],
-  student_consent__received: ["student.consent", "StudentProfile", { needed: true, method: null }, { needed: true, method: "PAPER" }],
-  student_consent__removed: ["student.consent", "StudentProfile", { needed: true, method: "PAPER" }, { needed: true, method: null }],
+  student_consent__received: ["student.consent", "StudentProfile", { needed: true, method: null }, { needed: true, method: "SIGNED_PAPER" }],
+  student_consent__removed: ["student.consent", "StudentProfile", { needed: true, method: "SIGNED_PAPER" }, { needed: true, method: null }],
   student_create__linked: ["student.create", "StudentProfile", null, { linked: true }],
   student_create__import: ["student.create", "StudentProfile", null, { via: "import" }],
   student_create__private: ["student.create", "StudentProfile", null, { via: "private" }],

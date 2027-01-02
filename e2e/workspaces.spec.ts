@@ -581,7 +581,7 @@ test("@write workspace share code: the teacher shares a code for an unlinked stu
     await studentPage.goto(`/${locale}/workspace-join#${code.replace(/-/g, "")}`);
     await expect(studentPage.getByLabel(field(msg("WorkspaceJoin.codeLabel")))).toHaveValue(code.replace(/-/g, ""));
     await studentPage.getByRole("button", { name: msg("WorkspaceJoin.continue"), exact: true }).click();
-    await expect(studentPage.getByText(msg("WorkspaceJoin.errors.invalidCode"))).toBeVisible();
+    await expect(studentPage.getByText(msg("WorkspaceJoin.errors.invalidCode")).first()).toBeVisible();
 
     // The teacher reads "Linked" — still the typed record, never the account's own name — and nothing left to revoke.
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/students`);

@@ -67,7 +67,7 @@ export type AssistantScope = {
   user: User;
   link: EffectiveAssistantLink;
   acting: AssistantActing;
-  /** The teacher's branches that allow assistants; a branch with the setting off is absent. */
+  /** The teacher's branches. */
   branches: AssistantBranch[];
   /** W8d: the teacher's own workspaces, exactly as `resolveAssistantActing` returned them. */
   workspaces: AssistantWorkspace[];

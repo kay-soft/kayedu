@@ -4,11 +4,11 @@ import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { IDLE_PEOPLE_STATE, type PeopleActionState } from "@/lib/validation/people";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * The danger zone at the foot of a student or teacher page (R10b, docs/04 §5
@@ -42,6 +42,8 @@ export function DeleteRecordCard({
   const tErrors = useTranslations("People.errors");
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(action, IDLE_PEOPLE_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("deleted"), redirected: () => tToast("deleted") });
   const [confirming, setConfirming] = useState(false);
 
   return (
@@ -55,7 +57,7 @@ export function DeleteRecordCard({
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name={idField} value={recordId} />
 
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
 
         {confirming ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

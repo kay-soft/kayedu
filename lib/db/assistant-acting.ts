@@ -29,19 +29,19 @@ import { ownedWorkspaceWhere, workspaceCan, type WorkspaceAccess, type Workspace
  *   session's user and the route's teacher. A posted link id, teacher id or
  *   centre id is never an input.
  * - **The branches** are the teacher's own: an ACTIVE TEACHER membership at an
- *   accessible branch — the teacher's relations, never the assistant's — whose
- *   `CenterSettings.allowTeacherAssistants` is on. A branch with it off is
- *   **absent** from the result, so nothing downstream can read or act there.
+ *   accessible branch — the teacher's relations, never the assistant's. A branch
+ *   cannot switch assistants off (UP1, D-UP1-2): premium and the teacher's own
+ *   toggles decide.
  * - **The workspaces (W8d, D-W41 items 9, 12)** are a second source, built the
  *   same way — only from the teacher's id, as the PERSONAL workspaces the
  *   teacher owns (`ownedWorkspaceWhere(teacherUserId)`), each with the
  *   teacher's ACTIVE TEACHER membership there. Archived ones are included
- *   (read-only); a workspace has no "allow assistants" switch.
+ *   (read-only).
  * - **The decision** is `assistantCan(acting, permission, centerId)`, the only
  *   place it is made. At a branch: the assistant's grant **and** the teacher's
  *   own centre authority for the equivalent teacher action there (the stored
  *   TEACHER cell, and the trusted flag for requests) **and** the branch
- *   present (the setting on). In a workspace: the assistant's grant **and** the
+ *   present. In a workspace: the assistant's grant **and** the
  *   teacher's own fixed workspace capability (`workspaceCan` on the teacher's
  *   access); every write also runs `assertWorkspaceWritable` (premium, not
  *   archived) in the data layer. Deny by default.
@@ -94,7 +94,7 @@ export type AssistantActing = {
   /** The link's grants, catalogue names only. */
   grants: AssistantPermission[];
   teacherHistoryDays: number;
-  /** The teacher's branches that allow assistants — only these exist for the assistant. */
+  /** The teacher's branches — only these exist for the assistant. */
   branches: AssistantActingBranch[];
   /** W8d: the teacher's own PERSONAL workspaces (archived ones included — read-only). */
   workspaces: AssistantActingWorkspace[];
@@ -167,8 +167,7 @@ function heldGrant(grants: readonly AssistantPermission[], permission: Assistant
  * D-W41 item 9): effective = (the assistant's grant) AND (the teacher's own
  * authority for the equivalent teacher action there — at a branch the stored
  * TEACHER cell, including the trusted flag where the teacher needs it; in a
- * workspace the teacher's fixed capability) AND (at a branch, the branch
- * allows assistants). Pure: `acting` comes from `resolveAssistantActing`, read
+ * workspace the teacher's fixed capability). Pure: `acting` comes from `resolveAssistantActing`, read
  * fresh per request (or per transaction, `assistantMayAt`).
  */
 export function assistantCan(
@@ -242,9 +241,8 @@ export function assistantWorkspaceFloor(
  * Resolves what the assistant may do for the teacher, or `null` (no effective
  * link: none, removed, left, the teacher not premium now, or someone else's
  * teacher id). Every call reads the database again — a revoked grant, a
- * switched-off cell, a lapsed premium, an archived workspace or a branch
- * setting turned off takes effect on the next request with nothing to
- * invalidate.
+ * switched-off cell, a lapsed premium or an archived workspace takes effect on
+ * the next request with nothing to invalidate.
  */
 export async function resolveAssistantActing(
   db: Db,
@@ -271,7 +269,6 @@ export async function resolveAssistantActing(
             nameEn: true,
             settings: {
               select: {
-                allowTeacherAssistants: true,
                 openToTeacherRequests: true,
                 centerDataVisibilityDays: true,
                 teacherDataVisibilityDays: true,
@@ -298,10 +295,8 @@ export async function resolveAssistantActing(
   ]);
   if (!teacher) return null;
 
-  // Default ON (D-W19): a branch without a settings row yet allows assistants.
-  const allowed = memberships.filter((membership) => membership.center.settings?.allowTeacherAssistants ?? true);
   const cells = await Promise.all(
-    allowed.map((membership) =>
+    memberships.map((membership) =>
       db.permissionGrant.findMany({
         where: { centerId: membership.center.id, role: "TEACHER" },
         select: { action: true, allowed: true },
@@ -317,7 +312,7 @@ export async function resolveAssistantActing(
     link,
     grants: link.permissions,
     teacherHistoryDays: teacher.teacherHistoryDays,
-    branches: allowed.map((membership, index) => {
+    branches: memberships.map((membership, index) => {
       const teacherGrants: PermissionGrants = {};
       for (const cell of cells[index]) teacherGrants[cell.action as Permission] = cell.allowed;
       const settings = membership.center.settings;

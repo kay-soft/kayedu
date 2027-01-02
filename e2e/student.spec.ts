@@ -5,7 +5,7 @@ import { ACCOUNTS, SEED } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { signUp, signUpProjectOnly } from "./support/signup";
 import { rateThroughPopup } from "./support/ratings";
-import { SYSTEM_NAME, choose, field } from "./support/ui";
+import { choose, expectToast, field, SYSTEM_NAME } from "./support/ui";
 import { stopHandlingYearEndDialog, yearEndDialog } from "./support/year-end";
 
 /** BUG3 (note 12): the join dialog's button — "Continue anyway" when a warning stands above it (a clash, another grade or system). */
@@ -211,6 +211,7 @@ test("@write a new sign-up onboards, enrols instantly, completes the profile onc
   await page.getByRole("button", { name: msg("StudentActions.leave.trigger"), exact: true }).click();
   await expect(page.getByRole("dialog").getByText(msg("StudentActions.leave.description"))).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: msg("StudentActions.leave.confirm"), exact: true }).click();
+  await expectToast(page, msg("StudentActions.leave.done"));
   await expect(page.getByRole("button", { name: msg("StudentDiscover.card.enroll"), exact: true }).first()).toBeVisible();
 });
 

@@ -14,7 +14,7 @@ import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspa
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -77,7 +77,9 @@ function NewWorkspaceDialog({
   const t = useTranslations("Workspaces.create");
   const message = useWorkspaceMessage();
   const locale = useLocale();
+  const tToast = useTranslations("Toasts");
   const [state, formAction, pending] = useGuardedActionState(createWorkspaceAction, IDLE_WORKSPACE_STATE);
+  useActionFeedback(state, { redirected: () => tToast("workspaceCreated") });
   return (
     <DialogShell
       open={open}
@@ -92,7 +94,7 @@ function NewWorkspaceDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{message(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{message(state.error, state.errorValues)}</AnswerMessage> : null}
         <Field id="workspace-name" label={t("name")} hint={t("nameHint")} error={message(state.fieldErrors?.name)}>
           <Input id="workspace-name" name="name" required maxLength={WORKSPACE_NAME_MAX_LENGTH} autoComplete="off" aria-invalid={state.fieldErrors?.name ? true : undefined} />
         </Field>
@@ -114,8 +116,8 @@ export function WorkspaceColorForm({ workspaceId, color, disabled }: { workspace
     <form action={formAction} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
-      {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
       <WorkspaceColorPicker idPrefix="workspace-color" defaultValue={color ?? ""} disabled={disabled} error={message(state.fieldErrors?.color)} />
+      {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
       <Button type="submit" disabled={disabled || pending} className="h-11 w-full px-5 sm:w-fit">
         {t("saveColor")}
       </Button>
@@ -142,7 +144,6 @@ export function RenameWorkspaceForm({
     <form action={formAction} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
-      {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
       <Field id="workspace-rename" label={t("name")} error={message(state.fieldErrors?.name)}>
         <Input
           id="workspace-rename"
@@ -154,6 +155,7 @@ export function RenameWorkspaceForm({
           autoComplete="off"
         />
       </Field>
+      {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
       <Button type="submit" disabled={disabled || pending} className="h-11 w-full px-5 sm:w-fit">
         {t("save")}
       </Button>

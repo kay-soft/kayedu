@@ -26,9 +26,11 @@ import { useBusyTimes } from "@/components/center/use-busy-times";
 import { useOfferToast } from "@/components/center/use-offer-toast";
 import { useRoomsFree } from "@/components/center/use-rooms-free";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
+import { useSessionSyncWords } from "@/components/center/session-sync-notice";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { FieldError } from "@/components/shared/form-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { Button } from "@/components/ui/button";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
@@ -38,7 +40,7 @@ import { movedEnd } from "@/lib/room-times";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
 import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
 export type ClassFormDefaults = {
@@ -129,16 +131,23 @@ export function NewClassDialogContent({
   const tPeopleErrors = useTranslations("People.errors");
   const locale = useLocale();
 
+  const syncWords = useSessionSyncWords();
+  const tToast = useTranslations("Toasts");
+  const added = (status: string, result: ClassActionState) =>
+    status === "created" ? [tToast(request ? "requestApproved" : "classAdded"), syncWords(result.sessions)].filter(Boolean).join(" ") : null;
   const [selectState, selectAction, selectPending] = useGuardedActionState(createClassAction, IDLE_CLASS_STATE);
+  useActionFeedback(selectState, { success: added });
   const [newState, newAction, newPending] = useGuardedActionState(
     createClassWithNewTeacherAction,
     IDLE_CLASS_STATE,
   );
+  useActionFeedback(newState, { success: added });
   const offerToast = useOfferToast();
   const [approveState, approveAction, approvePending] = useGuardedActionState(
     offerToast(approveClassRequestAction),
     IDLE_CLASS_STATE,
   );
+  useActionFeedback(approveState, { success: added });
   const [submittedMode, setSubmittedMode] = useState<TeacherMode>("select");
   const state: ClassActionState = request ? approveState : submittedMode === "new" ? newState : selectState;
   const pending = selectPending || newPending || approvePending;
@@ -366,10 +375,10 @@ export function NewClassDialogContent({
 
       <div className="flex flex-col gap-3">
         {teacherReason ? (
-          <FormMessage>{tNew("teacherFailed", { reason: teacherReason })}</FormMessage>
+          <AnswerMessage answer={answer}>{tNew("teacherFailed", { reason: teacherReason })}</AnswerMessage>
         ) : null}
-        {classReason ? <FormMessage>{tNew("classFailed", { reason: classReason })}</FormMessage> : null}
-        {plainError ? <FormMessage>{plainError}</FormMessage> : null}
+        {classReason ? <AnswerMessage answer={answer}>{tNew("classFailed", { reason: classReason })}</AnswerMessage> : null}
+        {plainError ? <AnswerMessage answer={answer}>{plainError}</AnswerMessage> : null}
 
         <ClassFields
           idPrefix="class-create"

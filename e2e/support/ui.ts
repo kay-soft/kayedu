@@ -165,6 +165,15 @@ export function openDialog(page: Page): Locator {
   return page.locator('[role="dialog"]:not([aria-modal="false"])').filter({ visible: true }).last();
 }
 
+/**
+ * UP1 (D-UP1-1): the toast that says a save is done. Asked before anything else
+ * on the page: it stays 6 seconds, and it is there even when the button went
+ * with its row, its window or its page.
+ */
+export async function expectToast(page: Page, words: string) {
+  await expect(page.locator("[data-toast-viewport]").getByText(words, { exact: true }).first()).toBeVisible();
+}
+
 export async function expectGone(page: Page, text: string) {
   await expect(page.getByText(text, { exact: false })).toHaveCount(0);
 }

@@ -9,7 +9,7 @@ import { saveStudyDetailsAction } from "@/app/[locale]/account/study-actions";
 import type { ParentCodeCopy } from "@/components/family/parent-code-content";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { GradeBlockers } from "@/components/student/grade-blockers";
@@ -20,7 +20,7 @@ import { useRouter } from "@/lib/i18n/navigation";
 import { PHONE_INPUT_MAX } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import type { StudyPickerData } from "@/lib/student-grade-options";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_STUDY_STATE } from "@/lib/validation/account";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
@@ -51,6 +51,8 @@ function OnboardingFlowFields({
   const locale = useLocale();
   const router = useRouter();
   const [state, formAction] = useGuardedActionState(saveStudyDetailsAction, IDLE_STUDY_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("saved") });
 
   const gradeSaved = state.status === "saved";
   // AA3: a language switch during the parent step comes back to it, not to the grade.
@@ -82,11 +84,6 @@ function OnboardingFlowFields({
           <DraftNote />
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="signUp" value="true" />
-          {state.error === "classesRunning" && state.blockers ? (
-            <GradeBlockers blockers={state.blockers} />
-          ) : state.error ? (
-            <FormMessage>{errorText(state.error)}</FormMessage>
-          ) : null}
           <StudyPicker
             data={data}
             defaultGradeId={gradeId}
@@ -97,6 +94,11 @@ function OnboardingFlowFields({
               educationSystemId: errorText(state.fieldErrors?.educationSystemId),
             }}
           />
+          {state.error === "classesRunning" && state.blockers ? (
+            <GradeBlockers blockers={state.blockers} />
+          ) : state.error ? (
+            <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage>
+          ) : null}
           <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
             {t("continue")}
           </SubmitButton>
@@ -153,7 +155,6 @@ function ParentStep({ copy }: { copy: ParentCodeCopy }) {
         <form action={formAction} className="flex flex-col gap-4" noValidate>
           <DraftNote />
           <input type="hidden" name="locale" value={locale} />
-          {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
           {/* Z12 (D-Z12): the parent's name in English and in Arabic, both required here. */}
           <NamePairFields
             idPrefix="onboarding"
@@ -179,6 +180,7 @@ function ParentStep({ copy }: { copy: ParentCodeCopy }) {
               maxLength={PHONE_INPUT_MAX}
             />
           </Field>
+          {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
           <div className="grid gap-2 sm:flex sm:flex-wrap">
             <SubmitButton className="w-full sm:w-auto" pendingLabel={t("saving")}>
               {tInvite("submit")}

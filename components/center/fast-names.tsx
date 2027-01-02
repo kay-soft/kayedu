@@ -16,6 +16,7 @@ import { PaymentMethodSelector, type PaymentMethodOption } from "@/components/ce
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { MethodCorrections } from "@/components/shared/method-corrections";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
@@ -30,7 +31,6 @@ import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedba
 import { useMoneyRowLink } from "@/lib/ui/use-money-row-link";
 import { cn } from "@/lib/utils";
 import { IDLE_FAST_NAME_STATE, type FastNameActionState } from "@/lib/validation/fast-attendance";
-import { defaultPayoutMethodId } from "@/lib/validation/paid-with";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 
 /** What a person may do to a session's fast names. The actions check every one again. */
@@ -314,6 +314,8 @@ function PayDialog({
     if (!next.error) onOpenChange(false);
     return next;
   }, IDLE_SESSION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("paymentRecorded") });
   return (
     <DialogShell
       open={open}
@@ -331,7 +333,7 @@ function PayDialog({
       <div className="flex flex-col gap-3">
         <PaymentMethodSelector methods={methods} />
         {discount ? <PaymentDiscountControl setup={discount} /> : null}
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
       </div>
     </DialogShell>
   );
@@ -358,6 +360,8 @@ function ReversalDialog({
     if (!next.error && !next.fieldErrors) onOpenChange(false);
     return next;
   }, IDLE_SESSION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast(refund ? "paymentRefunded" : "paymentVoided") });
   const placeholder = t(refund ? "refundReasonPlaceholder" : "voidReasonPlaceholder");
   return (
     <DialogShell
@@ -380,11 +384,11 @@ function ReversalDialog({
         {refund ? (
           <>
             <p className="mt-1 text-xs font-medium text-text-secondary">{tPaidWith("refundLabel")}</p>
-            <PaymentMethodSelector methods={methods} defaultMethodId={defaultPayoutMethodId(methods)} />
+            <PaymentMethodSelector methods={methods} />
           </>
         ) : null}
         {state.fieldErrors?.paymentMethodId ? <FormMessage>{errorText(state.fieldErrors.paymentMethodId)}</FormMessage> : null}
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
       </div>
     </DialogShell>
   );
@@ -402,7 +406,11 @@ function RenameDialog({ row, open, onOpenChange }: DialogProps) {
     if (next.status) onOpenChange(false);
     return next;
   }, IDLE_FAST_NAME_STATE);
-  useActionFeedback(state, { success: t("renamed") });
+  useActionFeedback(state, {
+    success: t("renamed"),
+    // The same name again is a question, asked in the window.
+    error: (key) => (key === "sameName" ? null : errorText(key)),
+  });
   // Asked about this very name: pressing again says "yes, another person". Another name is asked about again.
   const asked = state.error === "sameName" && state.sameNames?.[0] === tidyFastName(name);
   return (
@@ -479,7 +487,7 @@ function RemoveDialog({ row, open, onOpenChange }: DialogProps) {
             <Input id={`fast-remove-${row.id}`} name="reason" maxLength={200} autoComplete="off" />
           </Field>
         )}
-        {state.error && !(paid && state.error === "fastNamePaid") ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error && !(paid && state.error === "fastNamePaid") ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
       </div>
     </DialogShell>
   );

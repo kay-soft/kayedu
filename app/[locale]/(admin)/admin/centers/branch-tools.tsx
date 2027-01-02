@@ -18,6 +18,7 @@ import {
 import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SectionHeader } from "@/components/shared/section-header";
@@ -32,7 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { BRANCH_PAUSE_REASON_MAX, BRANCH_THEME_SWATCHES, MAX_PAUSE_DAYS } from "@/lib/branch-setup";
 import { formatDate, formatDay, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
 
 /**
@@ -59,6 +60,7 @@ export function BranchEditForm({
   const tErrors = useTranslations("AdminBranches.errors");
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(updateBranchAction, IDLE_BRANCH_ADMIN_STATE);
+  useActionFeedback(state, { success: () => t("saved") });
   const [color, setColor] = useState(themeColor);
   const fieldErrors = state.fieldErrors;
 
@@ -141,8 +143,7 @@ export function BranchEditForm({
       <p className="text-xs text-text-muted">{t("fixedNote")}</p>
 
       <SubmitButton className="w-full sm:w-auto sm:self-start">{t("save")}</SubmitButton>
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "saved" ? <FormMessage tone="success">{t("saved")}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </form>
   );
 }
@@ -194,24 +195,22 @@ export function BranchPauseCard({
   const t = useTranslations("AdminBranches.pause");
   const locale = useLocale();
   const [pauseState, pauseAction, pausePending] = useGuardedActionState(pauseBranchAction, IDLE_BRANCH_ADMIN_STATE);
+  useActionFeedback(pauseState, {
+    success: (status, answer) => (status === "paused" && answer.impact ? t("done", { count: answer.impact.sessions }) : null),
+  });
   const [endState, endAction] = useGuardedActionState(endBranchPauseAction, IDLE_BRANCH_ADMIN_STATE);
+  useActionFeedback(endState, {
+    success: (_status, answer) => t("ended", { count: answer.restored ?? 0, value: formatNumber(answer.restored ?? 0, locale) }),
+  });
 
   return (
     <div className="flex flex-col gap-4">
       {pause ? (
-        <>
-          {pauseState.status === "paused" && pauseState.impact ? (
-            <FormMessage tone="success">{t("done", { count: pauseState.impact.sessions })}</FormMessage>
-          ) : null}
-          <BranchPauseStatus centerId={centerId} pause={pause} state={endState} formAction={endAction} />
-        </>
+        <BranchPauseStatus centerId={centerId} pause={pause} state={endState} formAction={endAction} />
       ) : (
         <>
-          {endState.status === "pauseEnded" ? (
+          {(endState.keptConflicts ?? 0) > 0 || (endState.keptOther ?? 0) > 0 ? (
             <div className="flex flex-col gap-2">
-              <FormMessage tone="success">
-                {t("ended", { count: endState.restored ?? 0, value: formatNumber(endState.restored ?? 0, locale) })}
-              </FormMessage>
               {(endState.keptConflicts ?? 0) > 0 ? (
                 <FormMessage tone="warning">
                   {t("keptConflicts", {
@@ -349,7 +348,7 @@ function BranchPauseForm({
         )}
       </div>
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </form>
   );
 }
@@ -385,7 +384,7 @@ function BranchPauseStatus({
         action={formAction}
         fields={{ locale, id: centerId, pauseId: pause.id }}
       />
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </div>
   );
 }
@@ -451,6 +450,8 @@ function DeleteForm({
   const tShared = useTranslations("Shared");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(deleteBranchAction, IDLE_BRANCH_ADMIN_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { redirected: () => tToast("branchDeleted") });
   const [typed, setTyped] = useState("");
   const matches = typed.trim() === branchName.trim();
 
@@ -496,7 +497,7 @@ function DeleteForm({
           />
           {state.fieldErrors?.confirmName ? <FieldError>{tErrors(state.fieldErrors.confirmName)}</FieldError> : null}
         </div>
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       </div>
     </DialogShell>
   );
@@ -514,9 +515,8 @@ export type DeletedBranchRow = {
 /**
  * `/admin/organizations/[id]` → Deleted branches, with Restore while the
  * window lasts. One client section owns the restore result: a restored branch
- * leaves this list on the revalidated render, and its success (or the reason
- * it was refused) must outlive its card — so the message sits above the list,
- * and the section still renders for it after the last card has gone.
+ * leaves this list on the revalidated render, and the toast says so (UP1); the
+ * reason of a refusal stands above the list.
  */
 export function DeletedBranches({ rows }: { rows: DeletedBranchRow[] }) {
   const t = useTranslations("AdminBranches");
@@ -524,13 +524,13 @@ export function DeletedBranches({ rows }: { rows: DeletedBranchRow[] }) {
   const tCenters = useTranslations("AdminCenters");
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(restoreBranchAction, IDLE_BRANCH_ADMIN_STATE);
+  useActionFeedback(state, { success: () => t("restore.done") });
 
-  if (rows.length === 0 && state.status !== "restored") return null;
+  if (rows.length === 0) return null;
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader title={t("deleted.title")} description={t("deleted.description")} />
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "restored" ? <FormMessage tone="success">{t("restore.done")}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       {rows.length > 0 ? (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4 4xl:grid-cols-5">
           {rows.map((branch) => (

@@ -9,12 +9,13 @@ import { BrandAvatar } from "@/components/shared/brand-avatar";
 import { ComingSoonNote } from "@/components/shared/coming-soon-note";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MAX_LOGO_BYTES } from "@/lib/storage-paths";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 
 /**
@@ -42,7 +43,8 @@ export function LogoForm({
   useActionFeedback(state, { success: tToast("logoSaved") });
   useActionFeedback(removeState, { success: tToast("logoRemoved") });
 
-  const error = state.error ?? removeState.error;
+  const answer = newestAnswer(state, removeState);
+  const error = answer.error;
 
   return (
     // Z15 — wide enough (42rem), the logo and name sit beside the upload form, not above a form stretched across the page.
@@ -56,7 +58,7 @@ export function LogoForm({
         <div className="flex min-w-0 flex-col gap-4">
         {!uploadsEnabled ? <ComingSoonNote /> : null}
 
-        {uploadsEnabled && error ? <FormMessage>{t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.failed")}</FormMessage> : null}
+        {uploadsEnabled && error ? <AnswerMessage answer={answer}>{t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.failed")}</AnswerMessage> : null}
 
         {uploadsEnabled ? (
         <form

@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/workbook-scope";
 import { SessionSellButton, type Option } from "@/components/workbooks/workbook-dialogs";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
@@ -177,7 +177,7 @@ function AttachForm({ sessionId, options }: { sessionId: string; options: Option
         </SubmitButton>
       </div>
       <p className="text-xs text-text-muted">{t("attachHint")}</p>
-      {state.error ? <FormMessage>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</AnswerMessage> : null}
     </form>
   );
 }

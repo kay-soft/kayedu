@@ -32,9 +32,10 @@ async function saraAtTwo(w: FamilyWorld) {
   return { a, b, number, sara, atA, atB };
 }
 
-/** A direct call for a closed record answers exactly like one for a record that does not exist. */
+/** A closed record answers a parent exactly like one that does not exist (UP1: read, for the portal writes nothing now). */
 async function closedLikeMissing(w: FamilyWorld, parent: { id: string }, record: { id: string }) {
-  return sameJson(await w.consent(parent, record.id), await w.consent(parent, randomUUID()));
+  const opens = async (id: string) => (await w.visible(parent)).find((profile) => profile.id === id) ?? null;
+  return sameJson(await opens(record.id), await opens(randomUUID()));
 }
 
 export async function proveItFirstCases(prisma: PrismaClient, check: Check): Promise<void> {
@@ -381,10 +382,13 @@ async function bothCases(prisma: PrismaClient, check: Check) {
     check("GO3B: …and takes a code printed by a branch, for that branch only, with both views in Account",
       byCode.ok && sameJson(await w.placesOf(studentFirst), ["a"]) && views.showParentView && views.showStudentView);
 
+    // UP1 (D-UP1-3): the under-15 answer is gone; an old one left in the column changes nothing.
     for (const intent of ["STUDENT", "PARENT"] as const) {
-      const young = await w.person(`under15-${intent}`, { intent, under15: true, phone: await w.freePhone() });
-      const refused = await w.accept(young, await w.codeFrom(b, atB, deskB));
-      check(`GO3B: an account marked under 15 (joined as ${intent}) is refused every code`, !refused.ok && refused.error === "studentAccount" && (await w.placesOf(young)).length === 0);
+      const young = await w.person(`under15-${intent}`, { intent, phone: await w.freePhone() });
+      await prisma.user.update({ where: { id: young.id }, data: { declaredUnder15: true } });
+      const taken = await w.accept(young, await w.codeFrom(b, atB, deskB));
+      check(`GO3B: an old under-15 answer (joined as ${intent}) no longer refuses a branch's code`, taken.ok && sameJson(await w.placesOf(young), ["b"]), JSON.stringify(taken));
+      await prisma.familyLink.deleteMany({ where: { parentUserId: young.id } });
     }
   });
 }

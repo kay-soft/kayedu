@@ -42,7 +42,7 @@ test("@write a wrong password gives no file; the right one gives a whole one", a
 
   await password.fill("not-the-password");
   await download.click();
-  await expect(page.getByText(msg("DataExport.errors.wrongPassword"))).toBeVisible();
+  await expect(page.getByText(msg("DataExport.errors.wrongPassword")).first()).toBeVisible();
 
   await password.fill(passwordFor("owner"));
   const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);

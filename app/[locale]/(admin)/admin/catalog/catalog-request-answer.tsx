@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { answerCatalogRequestAction } from "@/app/[locale]/(admin)/admin/catalog/actions";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -96,7 +97,7 @@ function AnswerDialog({
       <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="answer" value={answer} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
         {answer === "ADDED" && !inCatalog ? <FormMessage tone="warning">{t("notInCatalog")}</FormMessage> : null}
         <Field
           id={`answer-${requestId}-message`}

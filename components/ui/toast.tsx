@@ -3,7 +3,9 @@
 import { Toast } from "@base-ui/react/toast";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useRef, type RefObject } from "react";
 
+import { useToastPlace } from "@/components/ui/toast-place";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,7 +14,8 @@ import { cn } from "@/lib/utils";
  * manager so a toast can be raised from any client component or hook.
  *
  * Bottom-centre on a phone; the bottom **end** corner from `sm` (a logical
- * inset, so it sits on the left in Arabic). Each closes by itself (AA1, D-AA1):
+ * inset, so it sits on the left in Arabic); above an open window, and above any
+ * bar or keyboard at the foot of the screen (`toast-place.ts`, UP1). Each closes by itself (AA1, D-AA1):
  * success and info after 6s, an error after 10s — long enough to read. Base UI
  * pauses every timer while the pointer is over the stack, keyboard focus is in
  * it or the window is in the background, and runs it again on leave. Leaving
@@ -47,8 +50,9 @@ const ICON = {
   info: { Icon: Info, className: "text-info-fg" },
 } as const;
 
-function ToastList() {
+function ToastList({ viewport }: { viewport: RefObject<HTMLDivElement | null> }) {
   const { toasts } = Toast.useToastManager();
+  useToastPlace(viewport, toasts.length > 0);
   const t = useTranslations("Shared.toast");
 
   return toasts.map((toast) => {
@@ -89,15 +93,17 @@ function ToastList() {
 /** Mounted once, in the locale root layout, so every experience shares it. */
 export function Toaster() {
   const t = useTranslations("Shared.toast");
+  const viewport = useRef<HTMLDivElement>(null);
   return (
     <Toast.Provider toastManager={toastManager} limit={4}>
       <Toast.Portal>
         <Toast.Viewport
+          ref={viewport}
           data-toast-viewport=""
           aria-label={t("region")}
-          className="fixed print:hidden inset-x-4 bottom-4 z-[70] mx-auto flex max-w-[22.5rem] flex-col-reverse gap-2 outline-none sm:inset-x-auto sm:end-6 sm:bottom-6 sm:mx-0 sm:w-[22.5rem]"
+          className="fixed print:hidden inset-x-4 bottom-[calc(var(--toast-lift,0px)+1rem)] z-[70] mx-auto flex max-w-[22.5rem] flex-col-reverse gap-2 outline-none sm:inset-x-auto sm:end-6 sm:bottom-[calc(var(--toast-lift,0px)+1.5rem)] sm:mx-0 sm:w-[22.5rem]"
         >
-          <ToastList />
+          <ToastList viewport={viewport} />
         </Toast.Viewport>
       </Toast.Portal>
     </Toast.Provider>

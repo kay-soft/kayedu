@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   Children,
   Fragment,
@@ -11,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { AnswerMessage, AnswerSlot } from "@/components/shared/answer-message";
 import { DraftNote } from "@/components/shared/draft-note";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { Button } from "@/components/ui/button";
@@ -92,11 +94,18 @@ export function DialogShell({
   // in its header — the page's own sits behind the dialog — and, rebuilt after
   // a switch, says what it restored.
   const { draft, DraftTaken } = useDraftDialog();
+  const t = useTranslations("Shared");
+  // UP1: what the form was refused for stands right above its buttons, in sight
+  // however long the body is (`AnswerMessage`).
+  const [answerSlot, setAnswerSlot] = useState<HTMLElement | null>(null);
   // Hidden inputs (the record's id, the locale) are not a body: a confirmation
-  // that carries only those draws no body band.
+  // that carries only those draws no body band, nor one with only a refusal (UP1).
   const hasBody = Children.toArray(children).some(
     (child) =>
-      !(isValidElement(child) && child.type === "input" && (child.props as { type?: string }).type === "hidden"),
+      !(
+        isValidElement(child) &&
+        (child.type === AnswerMessage || (child.type === "input" && (child.props as { type?: string }).type === "hidden"))
+      ),
   );
   const bands = (
     <>
@@ -114,6 +123,9 @@ export function DialogShell({
             </DialogBody>
           ) : (
             children
+          )}
+          {hideFooter ? null : (
+            <div ref={setAnswerSlot} className="flex shrink-0 flex-col gap-2 px-4 pb-3 empty:hidden" />
           )}
           {hideFooter ? null : (
           <DialogFooter className="shrink-0 flex-col-reverse bg-surface sm:items-center">
@@ -135,10 +147,12 @@ export function DialogShell({
                 // animates out while the app navigates, and a second press in
                 // that window had created a duplicate (DES, docs/04 §14.2).
                 disabled={!open || submitPending || submitDisabled}
+                aria-busy={submitPending || undefined}
                 className={DIALOG_ACTION_CLASS}
               >
                 {submitPending ? <Spinner /> : null}
                 {submitLabel}
+                {submitPending ? <span className="sr-only">{t("working")}</span> : null}
               </Button>
             ) : null}
           </DialogFooter>
@@ -162,6 +176,7 @@ export function DialogShell({
           size === "narrow" && "top-auto max-h-[85vh] rounded-t-xl sm:max-w-lg",
         )}
       >
+        <AnswerSlot value={answerSlot}>
         <DraftTaken>
           {formProps ? (
             <form {...formProps} data-draft-scope={draft ? "" : undefined} className={BANDS_CLASS}>
@@ -173,6 +188,7 @@ export function DialogShell({
             </div>
           )}
         </DraftTaken>
+        </AnswerSlot>
       </DialogContent>
     </Dialog>
   );

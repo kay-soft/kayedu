@@ -6,8 +6,8 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { endTermClassesAction, type EndTermClassesState } from "@/app/[locale]/(center)/settings/terms/actions";
 import { SETTINGS_ACTION_BUTTON } from "@/components/settings/settings-list";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -72,7 +72,7 @@ export function EndTermClassesButton({
       submitPending={pending}
       formProps={{ onSubmit: submit }}
     >
-      {result && !result.ok ? <FormMessage>{t(`errors.${result.error}`)}</FormMessage> : null}
+      {result && !result.ok ? <AnswerMessage answer={result}>{t(`errors.${result.error}`)}</AnswerMessage> : null}
       {ended ? (
         <div className="flex flex-col gap-3 text-sm">
           <p className="text-text-secondary">

@@ -509,7 +509,7 @@ export async function teacherStillActive(tx: Db, teacher: AssessmentTeacher): Pr
  * assistant's, and is allowed only while `assistantCan` grants
  * `assessments.manage` for this teacher at this branch — re-resolved here on
  * the write's own transaction (the link effective, the grant held, the
- * teacher's `assessment.manage.own` cell on, the branch allowing assistants).
+ * teacher's `assessment.manage.own` cell on).
  * The teacher's own writes pass unchanged.
  */
 async function actorMayWrite(tx: Db, actor: AssessmentActor, teacher: AssessmentTeacher, now: Date, afterPremium: boolean): Promise<boolean> {

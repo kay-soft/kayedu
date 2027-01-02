@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { ClassPeriodFields } from "@/components/center/class-period-fields";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SlotConflictNotice } from "@/components/shared/slot-conflicts";
 import { OwnScheduleNotice } from "@/components/shared/own-schedule-notice";
 import { SlotQuestionField } from "@/components/shared/slot-question";
@@ -19,7 +20,6 @@ import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { DialogLauncher, DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -150,7 +150,7 @@ function WorkspaceClassDialog({
       <SlotQuestionField question={question} />
 
       <div className="flex flex-col gap-3">
-        {showBanner ? <FormMessage>{message(answer.error)}</FormMessage> : null}
+        {showBanner ? <AnswerMessage answer={answer}>{message(answer.error)}</AnswerMessage> : null}
 
         {/* Y4 (docs/04 §15): one "Basics" card of five fields (the price and the late
             threshold joined it — each had a card of its own), the period card, the

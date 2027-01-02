@@ -4,9 +4,9 @@ import { createContext, startTransition, useContext, useRef, useState, type Reac
 import { useLocale, useTranslations } from "next-intl";
 
 import { previewStudentBulkAction, runStudentBulkAction } from "@/app/[locale]/(center)/students/bulk-actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { ActionBarButton, RowActions } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { FormMessage } from "@/components/shared/form-message";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -165,7 +165,7 @@ export function StudentBulk({
         <input type="hidden" name="teacherUserId" value={teacherUserId} />
         <input type="hidden" name="classGroupId" value={classGroupId} />
         <div className="flex flex-col gap-3 text-sm text-text-secondary" aria-live="polite">
-          {preview?.error ? <FormMessage>{tErrors(preview.error)}</FormMessage> : null}
+          {preview?.error ? <AnswerMessage answer={preview}>{tErrors(preview.error)}</AnswerMessage> : null}
           {preview ? null : (
             <p className="flex items-center gap-2">
               <Spinner />

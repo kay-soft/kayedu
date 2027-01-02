@@ -15,6 +15,7 @@ import {
 } from "@/components/teacher/room-availability";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { movedEnd } from "@/lib/room-times";
@@ -230,9 +231,9 @@ function RequestForm({
       <div className="flex flex-col gap-3">
         <FormMessage tone="info">{t("branchDecides")}</FormMessage>
         {hoursError ? (
-          <FormMessage>{hoursError}</FormMessage>
+          <AnswerMessage answer={answer}>{hoursError}</AnswerMessage>
         ) : answer.error ? (
-          <FormMessage>{t.has(`errors.${answer.error}`) ? t(`errors.${answer.error}`) : t("errors.failed")}</FormMessage>
+          <AnswerMessage answer={answer}>{t.has(`errors.${answer.error}`) ? t(`errors.${answer.error}`) : t("errors.failed")}</AnswerMessage>
         ) : null}
         {fields}
         <Field

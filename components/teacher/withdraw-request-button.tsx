@@ -4,9 +4,9 @@ import { Undo2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Badge } from "@/components/ui/badge";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
 
 type WithdrawAction = (state: TeacherActionState, formData: FormData) => Promise<TeacherActionState>;
@@ -33,15 +33,17 @@ export function WithdrawRequestButton({
   const tErrors = useTranslations("ScheduleRequests.errors");
   const locale = useLocale();
   const [state, withdraw] = useGuardedActionState(action, IDLE_TEACHER_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("requestWithdrawn") });
 
   if (state.status === "withdrawn") return <Badge variant="neutral">{t("done")}</Badge>;
 
   return (
     <div className="flex flex-col items-stretch gap-2 sm:items-end">
       {state.error ? (
-        <FormMessage className="text-xs">
+        <AnswerMessage answer={state} className="text-xs">
           {tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}
-        </FormMessage>
+        </AnswerMessage>
       ) : null}
       <ConfirmAction
         label={t("label")}

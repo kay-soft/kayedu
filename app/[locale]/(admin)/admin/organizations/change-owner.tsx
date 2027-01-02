@@ -13,6 +13,7 @@ import { ConfirmAction } from "@/components/shared/confirm-action";
 import { CopyLinkField } from "@/components/shared/copy-link-field";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -108,7 +109,7 @@ function ChangeOwnerDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="id" value={organizationId} />
       <div className="flex flex-col gap-5">
-        {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
 
         <Field id="owner-change-email" label={t("form.email")} hint={t("form.emailHint")} error={err("email")}>
           <Input

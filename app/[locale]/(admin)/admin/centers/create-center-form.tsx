@@ -8,6 +8,7 @@ import { IDLE_ADMIN_ACTION_STATE } from "@/app/[locale]/(admin)/admin/centers/ac
 import { createCenterAction } from "@/app/[locale]/(admin)/admin/centers/actions";
 import { CopyLinkField } from "@/components/shared/copy-link-field";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -302,7 +303,7 @@ function CreateCenterDialog({
       <input type="hidden" name="organizationMode" value={mode} />
 
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
 
         {mode === "new" ? (
           <div className="grid gap-4 sm:grid-cols-2">

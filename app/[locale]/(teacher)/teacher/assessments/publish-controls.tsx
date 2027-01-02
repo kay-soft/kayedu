@@ -15,7 +15,7 @@ import {
   assistantUnpublishAssessmentAction,
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
@@ -51,7 +51,7 @@ export function UnpublishAssessment({ centerId, assessmentId, surface = TEACHER_
         action={action}
         fields={{ locale, centerId, assessmentId, ...surfaceFields(surface) }}
       />
-      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
     </div>
   );
 }
@@ -83,7 +83,7 @@ export function RequiredSwitch({ centerId, assessmentId, on, surface = TEACHER_S
         <DoorOpen className="size-4" aria-hidden />
         {t(on ? "turnOff" : "turnOn")}
       </SubmitButton>
-      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
     </form>
   );
 }
@@ -126,7 +126,7 @@ export function ExtendAssessment({
           <TimePicker id="extend-time" name="time" value={time} onValueChange={setTime} />
         </div>
       </div>
-      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
       <SubmitButton variant="outline" className="self-start" pendingLabel={t("saving")}>
         <CalendarClock className="size-4" aria-hidden />
         {t("label")}

@@ -17,11 +17,11 @@ import {
   type StudentValues,
 } from "@/components/center/student-fields";
 import { FormGroup } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { useClientValidation } from "@/lib/ui/client-validation";
 import { IDLE_PEOPLE_STATE, studentUpdateSchema } from "@/lib/validation/people";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
@@ -73,6 +73,7 @@ function StudentProfileFormFields({
     updateStudentAction,
     IDLE_PEOPLE_STATE,
   );
+  useActionFeedback(state, { success: (status) => (status === "saved" ? tCommon("saved") : null) });
   useDraftSaved(state.status === "saved" ? state : null);
   const { clientErrors, check } = useClientValidation(studentUpdateSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
@@ -91,11 +92,6 @@ function StudentProfileFormFields({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       {privateOf ? <input type="hidden" name="contactHidden" value="true" /> : null}
-
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "saved" ? (
-        <FormMessage tone="success">{tCommon("saved")}</FormMessage>
-      ) : null}
 
       <FormGroup
         title={tSections("person")}
@@ -158,6 +154,7 @@ function StudentProfileFormFields({
         </FormGroup>
       )}
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <SubmitButton pending={pending} className="w-full sm:w-auto">
           {tCommon("save")}

@@ -841,10 +841,10 @@ export async function addedTogetherCases(prisma: PrismaClient, check: Check): Pr
   // BUG5 (note 25, OLD -> NEW 1): "a teacher never creates a student at a branch" -> their own form does, by the same rule.
   check("every action that registers one does it once for each form", sameJson(registering.map((path) => path.replaceAll("\\", "/")).sort(), ["app/[locale]/(center)/sessions/actions.ts", "app/[locale]/(center)/students/actions.ts", "app/[locale]/(teacher)/teacher/students/manage-actions.ts"]) && registering.every((path) => (code(path).match(/writeNewStudent\(tx|writeStudentRecord\(tx/g) ?? []).length === (code(path).match(/registerStudentOnce\(prisma/g) ?? []).length), registering.join(", "));
   for (const path of ["app/[locale]/(center)/students/student-form.tsx", "app/[locale]/(center)/sessions/[id]/add-attendee-panel.tsx"]) {
-    check(`${path} carries its number and says "added, but not to…"`, /<MutationIdField \/>/.test(code(path)) && /<PlaceRefusal registered=\{registered !== null\}/.test(code(path)) && /tAdded\("tryAgain"\)/.test(code(path)));
+    check(`${path} carries its number and says "added, but not to…"`, /<MutationIdField \/>/.test(code(path)) && /<PlaceRefusal answer=\{\w+\} registered=\{registered !== null\}/.test(code(path)) && /tAdded\("tryAgain"\)/.test(code(path)));
   }
   for (const path of ["components/center/check-in-confirm-panel.tsx", "app/[locale]/(center)/reception/checkin-form.tsx"]) {
-    check(`the desk (${path}) says it too, for a student it has just registered`, /justRegistered && <input type="hidden" name="justRegistered"/.test(code(path)) && /registeredOnly !== undefined/.test(code(path)) && /<PlaceRefusal registered=/.test(code(path)));
+    check(`the desk (${path}) says it too, for a student it has just registered`, /justRegistered && <input type="hidden" name="justRegistered"/.test(code(path)) && /registeredOnly !== undefined/.test(code(path)) && /<PlaceRefusal answer=\{\w+\} registered=/.test(code(path)));
   }
   check(
     "…with the words asked for, in both languages",

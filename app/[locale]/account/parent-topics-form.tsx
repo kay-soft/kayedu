@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { saveParentTopicsAction } from "@/app/[locale]/account/family-actions";
 import { ToggleRow } from "@/components/settings/toggle-row";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { PARENT_TOPICS, type ParentTopic } from "@/lib/notifications/parent-topics";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -25,13 +25,13 @@ export function ParentTopicsForm({ on }: { on: Record<ParentTopic, boolean> }) {
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
       <input type="hidden" name="locale" value={locale} />
-      {state.error ? <FormMessage>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("notFound")}</FormMessage> : null}
       <div className="grid gap-2">
         {PARENT_TOPICS.map((topic) => (
           <ToggleRow key={topic} name={topic} label={t(`${topic}.label`)} description={t(`${topic}.hint`)} defaultChecked={on[topic]} />
         ))}
       </div>
       <p className="text-xs text-text-secondary">{t("from")}</p>
+      {state.error ? <AnswerMessage answer={state}>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("notFound")}</AnswerMessage> : null}
       <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
         {t("save")}
       </SubmitButton>

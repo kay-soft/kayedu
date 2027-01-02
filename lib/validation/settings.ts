@@ -103,6 +103,9 @@ export const recordDeleteSchema = z.object({ ...base, id: recordId });
 
 export const paymentMethodSchema = z.object({ ...base, name: entityName });
 
+/** UP1 (D-UP1-4): one step in the branch's own order. */
+export const paymentMethodMoveSchema = z.object({ ...base, id: recordId, direction: z.enum(["up", "down"]) });
+
 export const paymentMethodUpdateSchema = paymentMethodSchema.extend({ id: recordId });
 
 // ── Terms (R4) ──────────────────────────────────────────────────────────────
@@ -297,8 +300,6 @@ export const generalSettingsSchema = z
     // Y15 (D-Y15): where the branch is. Blank = not set (stored null).
     address: z.string().trim().max(ADDRESS_MAX, "addressTooLong").optional(),
     mapUrl: z.string().trim().max(MAP_URL_MAX, "tooLong").optional(),
-    // Y5 (D-Y05): `allowTeacherAssistants` is not here — only a platform admin
-    // changes it (`setTeacherAssistantsAllowed`, /admin/centers/[id]).
   })
   .transform((value, ctx) => {
     // "Teacher timeout: none" is stored as null, not as 0 days.

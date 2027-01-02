@@ -8,6 +8,7 @@ import type { Prisma, ShareType, WorkbookKind } from "@prisma/client";
 
 import { recordExpense } from "../../../lib/db/expenses.ts";
 import { correctPaymentMethod } from "../../../lib/db/method-corrections.ts";
+import { PAYMENT_METHOD_ORDER, movePaymentMethod } from "../../../lib/db/payment-methods.ts";
 import type { MoneyRowKind } from "../../../lib/method-correction.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../../../lib/db/session-lifecycle.ts";
 import { attachSessionWorkbook, sellSessionWorkbooksOrThrow } from "../../../lib/db/session-workbooks.ts";
@@ -301,11 +302,27 @@ async function corrections(demo: Demo, centre: DemoCentre): Promise<number> {
   return rows.length;
 }
 
+// ── The order of the methods (UP1) ──────────────────────────────────────────
+
+/** Heliopolis is paid by InstaPay most of the time, so its Owner put it first: every money form there starts on it. Maadi kept Cash. */
+async function methodOrder(demo: Demo, centre: DemoCentre): Promise<void> {
+  const { prisma } = demo;
+  const [first] = await prisma.centerPaymentMethod.findMany({ where: { centerId: centre.id, active: true }, orderBy: PAYMENT_METHOD_ORDER, take: 1 });
+  if (first?.name !== "Cash") return;
+  const moved = must("order of methods", await movePaymentMethod(prisma, centre.id, methodOf(centre, "InstaPay"), "up"));
+  await prisma.auditLog.create({
+    data: pastAudit(demo.historyStart, {
+      centerId: centre.id, actorUserId: centre.ownerId, action: "paymentMethod.move", entityType: "CenterPaymentMethod", entityId: methodOf(centre, "InstaPay"), before: { place: moved.from }, after: { place: moved.to },
+    }),
+  });
+}
+
 export async function seedMoney(demo: Demo): Promise<void> {
   demo.line("\n■ Bright Path — expenses, workbooks, corrected methods");
   const [here, there] = [await expenses(demo, demo.maadi), await expenses(demo, demo.heliopolis)];
   await pool(PRODUCTS, 3, (plan) => product(demo, plan));
   await voidedSale(demo);
+  await methodOrder(demo, demo.heliopolis);
   const corrected = (await corrections(demo, demo.maadi)) + (await corrections(demo, demo.heliopolis));
   demo.line(`  ${here + there} expenses, ${PRODUCTS.length} workbooks and codes, ${corrected} corrected methods`);
 }

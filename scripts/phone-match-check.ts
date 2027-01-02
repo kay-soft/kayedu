@@ -293,7 +293,7 @@ async function shapes() {
   const parent = { parentFirstName: "Mona", parentLastName: "Ali", parentFirstNameAr: "منى", parentLastNameAr: "علي" };
   type Parsed = { success: boolean; data?: unknown; error?: { issues: { path: PropertyKey[]; message: string }[] } };
   const fields: [string, string, (typed: string) => Parsed][] = [
-    ["sign-up", "phone", (typed) => signUpSchema.safeParse({ ...names, email: "sara@kayedu.test", password: "Correct-horse-9", confirmPassword: "Correct-horse-9", signupIntent: "STUDENT", under15: "no", acceptTerms: "on", locale: "en", phone: typed })],
+    ["sign-up", "phone", (typed) => signUpSchema.safeParse({ ...names, email: "sara@kayedu.test", password: "Correct-horse-9", confirmPassword: "Correct-horse-9", signupIntent: "STUDENT", acceptTerms: "on", locale: "en", phone: typed })],
     ["Account", "phone", (typed) => accountProfileSchema.safeParse({ ...names, locale: "en", preferredLocale: "en", phone: typed })],
     ["a new student", "phone", (typed) => studentCreateSchema.safeParse({ ...names, locale: "en", phone: typed })],
     ["a student's edit form", "phone", (typed) => studentUpdateSchema.safeParse({ ...names, locale: "en", studentProfileId: "x", phone: typed })],

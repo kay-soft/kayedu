@@ -4,10 +4,10 @@ import { X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Badge } from "@/components/ui/badge";
 import { IDLE_APPROVALS_STATE, type ApprovalsActionState } from "@/lib/validation/approvals";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 type CancelAction = (state: ApprovalsActionState, formData: FormData) => Promise<ApprovalsActionState>;
 
@@ -31,15 +31,17 @@ export function CancelBookingButton({
   const t = useTranslations("Sessions.booked.cancel");
   const locale = useLocale();
   const [state, cancel] = useGuardedActionState(action, IDLE_APPROVALS_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("bookingCancelled") });
 
   if (state.status === "cancelled") return <Badge variant="neutral">{t("done")}</Badge>;
 
   return (
     <div className="flex flex-col items-stretch gap-2 sm:items-end">
       {state.error ? (
-        <FormMessage className="text-xs">
+        <AnswerMessage answer={state} className="text-xs">
           {t.has(`errors.${state.error}`) ? t(`errors.${state.error}`) : t("errors.failed")}
-        </FormMessage>
+        </AnswerMessage>
       ) : null}
       <ConfirmAction
         label={t("label")}

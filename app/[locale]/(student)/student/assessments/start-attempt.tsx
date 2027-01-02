@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { startAttemptAction } from "@/app/[locale]/(student)/student/assessments/actions";
 import { DialogShell } from "@/components/shared/dialog-shell";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -86,7 +87,7 @@ export function StartAttempt({
           ) : null}
         </div>
       </DialogShell>
-      {state.error ? <FormMessage className="text-xs">{t(`errors.${state.error}`)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{t(`errors.${state.error}`)}</AnswerMessage> : null}
     </div>
   );
 }

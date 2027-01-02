@@ -8,7 +8,7 @@ import { ConfirmAction } from "@/components/shared/confirm-action";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useGuardedActionState, useActionFeedback } from "@/lib/ui/action-feedback";
 
 export type TeacherRequestBlockItem = { id: string; name: string; email: string | null; since: string };
 
@@ -45,7 +45,13 @@ export function TeacherRequestBlocks({ blocks }: { blocks: TeacherRequestBlockIt
 function BlockRow({ block }: { block: TeacherRequestBlockItem }) {
   const t = useTranslations("Settings.general.requestBlocks");
   const locale = useLocale();
-  const [, action] = useGuardedActionState(removeTeacherRequestBlockAction, IDLE_ACTION_STATE);
+  const tToast = useTranslations("Toasts");
+  const tErrors = useTranslations("Settings.errors");
+  const [state, action] = useGuardedActionState(removeTeacherRequestBlockAction, IDLE_ACTION_STATE);
+  useActionFeedback(state, {
+    success: () => tToast("teacherAllowedAgain"),
+    error: (key) => (tErrors.has(key) ? tErrors(key) : tErrors("notFound")),
+  });
 
   return (
     <li className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between">

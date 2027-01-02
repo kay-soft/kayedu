@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { saveDefaultSubjectAction } from "@/app/[locale]/account/default-subject-actions";
 import { DraftNote } from "@/components/shared/draft-note";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Select } from "@/components/ui/select";
 import { FormDraft } from "@/lib/client/form-draft";
@@ -34,7 +34,6 @@ function DefaultSubjectFormFields({
     <form action={formAction} className="flex flex-col gap-3" noValidate>
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
-      {state.error ? <FormMessage>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</FormMessage> : null}
       <Field id="account-default-subject" label={t("label")} hint={t("hint")} optional>
         <Select id="account-default-subject" name="defaultSubjectId" defaultValue={defaultSubjectId}>
           <option value="">{t("none")}</option>
@@ -45,6 +44,7 @@ function DefaultSubjectFormFields({
           ))}
         </Select>
       </Field>
+      {state.error ? <AnswerMessage answer={state}>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</AnswerMessage> : null}
       <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
         {t("save")}
       </SubmitButton>

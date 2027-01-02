@@ -3,7 +3,8 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { saveTeacherHistoryAction } from "@/app/[locale]/account/teacher-history-actions";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
+import { FieldError } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,7 +37,6 @@ function TeacherHistoryFormFields({ teacherHistoryDays }: { teacherHistoryDays: 
     <form action={formAction} className="flex flex-col gap-4" noValidate>
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
-      {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium text-text-primary">{t("label")}</legend>
@@ -88,6 +88,7 @@ function TeacherHistoryFormFields({ teacherHistoryDays }: { teacherHistoryDays: 
 
       <p className="text-xs text-text-secondary">{t("note")}</p>
 
+      {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
       <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
         {t("save")}
       </SubmitButton>

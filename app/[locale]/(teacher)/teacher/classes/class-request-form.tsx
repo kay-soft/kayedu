@@ -22,7 +22,7 @@ import {
   wishedRooms,
 } from "@/components/teacher/room-availability";
 import { Field, FieldGrid } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { movedEnd } from "@/lib/room-times";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -32,7 +32,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useGuardedActionState, useActionFeedback } from "@/lib/ui/action-feedback";
 import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
 import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { useDraftState } from "@/lib/client/form-draft";
@@ -131,6 +131,10 @@ export function ClassRequestForm({
     }
     return next;
   }, IDLE_TEACHER_STATE);
+  // In a dialog, `onSent` closes it and says the same words.
+  useActionFeedback(state, {
+    success: () => (onSent ? null : branch && !branch.member ? t("submittedTeachHere") : t("submitted")),
+  });
 
   // BUG2 (note 4): the last answer, while the branch, day, times and room are still what it was given for.
   const { answer, question } = useSlotAnswer(state, { branchId, when, room });
@@ -157,15 +161,6 @@ export function ClassRequestForm({
       <SlotQuestionField question={question} />
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
-
-      {hoursError ? (
-        <FormMessage>{hoursError}</FormMessage>
-      ) : answer.error && answer.error !== OWN_OVERLAP_ERROR ? (
-        <FormMessage>{tErrors(answer.error)}</FormMessage>
-      ) : null}
-      {state.status === "created" && !onSent ? (
-        <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
-      ) : null}
 
       {branches.length > 1 ? (
         <FieldGrid>
@@ -300,6 +295,11 @@ export function ClassRequestForm({
 
       <OwnScheduleNotice idPrefix="class-request" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
 
+      {hoursError ? (
+        <AnswerMessage answer={answer}>{hoursError}</AnswerMessage>
+      ) : answer.error && answer.error !== OWN_OVERLAP_ERROR ? (
+        <AnswerMessage answer={answer}>{tErrors(answer.error)}</AnswerMessage>
+      ) : null}
       <div className={onCancel ? REQUEST_DIALOG_ACTIONS : "flex flex-col gap-2 sm:flex-row"}>
         <SubmitButton className="w-full sm:w-auto" disabled={own.blocked}>{t("submit")}</SubmitButton>
         {onCancel ? (

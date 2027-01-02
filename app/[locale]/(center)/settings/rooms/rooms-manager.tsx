@@ -17,11 +17,12 @@ import {
   SettingsListHeader,
   SettingsListRow,
 } from "@/components/settings/settings-list";
+import { newestAnswer } from "@/lib/ui/answers";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field, FieldGrid } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -117,7 +118,10 @@ function RoomRow({ room, rooms }: { room: RoomRecord; rooms: RoomRecord[] }) {
   const tErrors = useTranslations("Settings.errors");
   const locale = useLocale();
   const [toggleState, toggleFormAction] = useGuardedActionState(toggleRoomAction, IDLE_ACTION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(toggleState, { success: () => tToast("saved") });
   const [deleteState, deleteFormAction] = useGuardedActionState(deleteRoomAction, IDLE_ACTION_STATE);
+  useActionFeedback(deleteState, { success: (status) => tToast(status === "deactivated" ? "deactivatedInstead" : "deleted") });
 
   const byId = new Map(rooms.map((other) => [other.id, other]));
   const combinesWith = room.linkedRoomIds
@@ -127,11 +131,7 @@ function RoomRow({ room, rooms }: { room: RoomRecord; rooms: RoomRecord[] }) {
   const combinesText = combinesWith.length
     ? new Intl.ListFormat(locale, { style: "short", type: "unit" }).format(combinesWith)
     : "";
-  const error = toggleState.error
-    ? { key: toggleState.error, values: toggleState.errorValues }
-    : deleteState.error
-      ? { key: deleteState.error, values: deleteState.errorValues }
-      : null;
+  const answer = newestAnswer(toggleState, deleteState);
 
   return (
     <SettingsListRow
@@ -222,7 +222,7 @@ function RoomRow({ room, rooms }: { room: RoomRecord; rooms: RoomRecord[] }) {
           />
         </>
       }
-      notice={error ? <FormMessage>{tErrors(error.key, error.values)}</FormMessage> : null}
+      notice={answer.error ? <AnswerMessage answer={answer}>{tErrors(answer.error, answer.errorValues)}</AnswerMessage> : null}
     />
   );
 }
@@ -285,7 +285,7 @@ function RoomDialog({
       <input type="hidden" name="locale" value={locale} />
       {room ? <input type="hidden" name="id" value={room.id} /> : null}
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error, state.errorValues)}</AnswerMessage> : null}
 
         <FieldGrid>
         <Field

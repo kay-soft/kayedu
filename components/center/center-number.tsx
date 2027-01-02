@@ -9,6 +9,7 @@ import { ContactFields } from "@/components/center/contact-fields";
 import { ParentFields } from "@/components/center/student-fields";
 import { DialogLauncher, DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -79,7 +80,7 @@ function CenterNumberDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={student.studentProfileId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
         <FormMessage tone="info">{t("note")}</FormMessage>
         <DialogSections>

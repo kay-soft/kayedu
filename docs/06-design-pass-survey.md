@@ -618,7 +618,7 @@ Initial drawn with `charAt(0)` and a hard-coded `text-white` on an inline colour
 **Y22:** branch health — **All / Needs attention** pill links above the cards; each card gains the warning **Needs attention** block with its reasons, a two-column figures `dl` and **Setup: n of 5** with icon-and-word items. §11.53.
 
 ### `app/[locale]/(admin)/admin/centers/[id]/page.tsx`
-`pt-6` double padding on three cards. **R10a:** removed. **Y5:** a **Settings** section before Delete — one card with the "Allow teacher assistants" `ToggleRow` and its own Save settings button (`branch-settings-form.tsx`), stacked at 375px, the button beside its message from `sm`.
+`pt-6` double padding on three cards. **R10a:** removed. **Y5:** a **Settings** section before Delete — one card with the "Allow teacher assistants" `ToggleRow` and its own Save settings button (`branch-settings-form.tsx`), stacked at 375px, the button beside its message from `sm`. **UP1:** the section is gone: assistants are always on.
 
 ### `app/[locale]/(admin)/admin/organizations/page.tsx` — **F1**
 New, reached from the **Centers & branch limits** button in `/admin/centers`' header (no sidebar item). `PageHeader` with a back link; one card per organization (avatar, name, a "2 of 3 branches" badge — warning only when full — and an archived note); one column on a phone, two from `md`, three from `xl`.
@@ -754,9 +754,6 @@ Print sheet: the week for the wall, A4 landscape, rooms down and seven days acro
 Print sheet. No change.
 
 **DES:** the shared `PrintToolbar`, with a card-specific hint (card size, card paper, no margins).
-
-### `app/[locale]/(print)/students/[id]/consent/page.tsx` — **GO1 (new)**
-Print sheet: the guardian consent form for one student, in the language and direction of `?lang=`, with the shared `PrintToolbar`, the draft mark and lines to sign. docs/04 §20.
 
 ### `app/[locale]/(print)/students/[id]/paper/page.tsx`
 **ADD6:** a private student's paper has the contact note in place of the phone and the parent.

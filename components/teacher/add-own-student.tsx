@@ -12,6 +12,7 @@ import {
 import { GradeWarningStep } from "@/components/center/grade-warning-step";
 import { PlaceRefusal } from "@/components/center/place-refusal";
 import { EducationSystemField, GradeField, type GradeOption } from "@/components/center/student-fields";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { Field, FieldGrid } from "@/components/shared/field";
@@ -123,6 +124,7 @@ function AddOwnStudentDialog({
   const tAdded = useTranslations("Students.addedNotPlaced");
   const errorText = useErrorText();
   const [found, find, finding] = useGuardedActionState(findOwnStudentAction, IDLE_TEACHER_STUDENT_STATE);
+  useActionFeedback(found, { error: (_key, answer) => errorText(answer) });
   const [registered, register, registering] = useGuardedActionState(registerOwnStudentAction, IDLE_TEACHER_STUDENT_STATE);
   /** Set while a new student is typed in; null is the search. */
   const [prefill, setPrefill] = useDraftState<NewStudentPrefill | null>("newStudent", null);
@@ -187,7 +189,7 @@ function AddOwnStudentDialog({
             <GradeWarningStep warning={warning} pending={registering} asSubmit takeFocus onCancel={() => setDismissed(registered)} />
           ) : null}
           {refusal ? (
-            <PlaceRefusal registered={placeless !== null} place={place.kind}>
+            <PlaceRefusal answer={registered} registered={placeless !== null} place={place.kind}>
               {refusal}
             </PlaceRefusal>
           ) : null}
@@ -250,7 +252,7 @@ function AddOwnStudentDialog({
         </form>
 
         <div aria-live="polite" className="flex flex-col gap-3">
-          {here ? <FormMessage tone="info">{t("find.phoneHere")}</FormMessage> : findError ? <FormMessage>{findError}</FormMessage> : null}
+          {here ? <FormMessage tone="info">{t("find.phoneHere")}</FormMessage> : findError ? <AnswerMessage answer={found}>{findError}</AnswerMessage> : null}
           {results === null ? null : results.length === 0 ? (
             <p className="text-sm text-text-secondary">{t("find.none")}</p>
           ) : (
@@ -316,7 +318,7 @@ function FoundStudent({
         {warning ? (
           <GradeWarningStep warning={warning} pending={pending} asSubmit takeFocus onCancel={() => setDismissed(state)} />
         ) : null}
-        {error ? <FormMessage>{error}</FormMessage> : null}
+        {error ? <AnswerMessage answer={state}>{error}</AnswerMessage> : null}
       </form>
     </li>
   );

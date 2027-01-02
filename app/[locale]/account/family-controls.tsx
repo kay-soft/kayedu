@@ -15,7 +15,7 @@ import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PHONE_INPUT_MAX } from "@/lib/phone";
@@ -122,7 +122,7 @@ function InviteParentDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         {/* Z12 (D-Z12): the parent's name in English and in Arabic, both required here. */}
         <NamePairFields
           idPrefix="invite"
@@ -205,7 +205,7 @@ function RegenerateDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="invitationId" value={invitationId} />
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </DialogShell>
   );
 }

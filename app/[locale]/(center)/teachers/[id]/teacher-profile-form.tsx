@@ -8,10 +8,10 @@ import { DefaultSubjectField } from "@/components/center/default-subject-field";
 import { PersonFields, type PersonValues } from "@/components/center/person-fields";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { FormGroup } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
@@ -54,6 +54,7 @@ function TeacherProfileFormFields({
     updateTeacherAction,
     IDLE_PEOPLE_STATE,
   );
+  useActionFeedback(state, { success: () => tCommon("saved") });
   useDraftSaved(state.status ? state : null);
 
   return (
@@ -61,11 +62,6 @@ function TeacherProfileFormFields({
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="membershipId" value={membershipId} />
-
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "saved" ? (
-        <FormMessage tone="success">{tCommon("saved")}</FormMessage>
-      ) : null}
 
       <FormGroup
         title={tSections("person")}
@@ -109,6 +105,7 @@ function TeacherProfileFormFields({
         )}
       </FormGroup>
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <SubmitButton className="w-full sm:w-auto">
           {tCommon("save")}

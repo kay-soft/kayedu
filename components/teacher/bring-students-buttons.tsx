@@ -8,7 +8,7 @@ import { askToBringStudentsAction, stopBringingStudentsAction } from "@/app/[loc
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -66,7 +66,7 @@ function AskDialog({ centerId, branch, open, onOpenChange }: { centerId: string;
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="centerId" value={centerId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
         <Field id="bring-note" label={t("note")} hint={t("noteHint")} error={state.fieldErrors?.note ? message(state.fieldErrors.note) : undefined}>
           <Textarea id="bring-note" name="note" rows={3} maxLength={300} dir="auto" />
         </Field>

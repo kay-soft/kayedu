@@ -37,7 +37,7 @@ import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import type { JoinAs } from "@/lib/validation/staff-add";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /** One open session a student can be checked in to — the shape the picker needs. */
 export type OpenSessionOption = {
@@ -126,6 +126,16 @@ export function CheckInForm({
   const saved = state.status === "saved" || notLetIn;
   // Y8 — the grade warning step, until it is answered or cancelled.
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
+  const savedWords = (result: typeof state) =>
+    result.status === "notLetIn"
+      ? tEntry("notLetInDone", { name: studentName })
+      : result.alreadyCheckedIn
+        ? t("sessionMode.alreadyCheckedInShort", { name: studentName })
+        : t(result.added === "enrolledCheckedIn" ? "joinChoice.doneEnrolledCheckedIn" : "sessionMode.checkedInAs", {
+            name: studentName,
+            status: tAttendance(result.attendanceStatus ?? "PRESENT"),
+          });
+  useActionFeedback(state, { success: (_status, result) => savedWords(result) });
   // BUG2 (note 4) — "full", a refusal or a grade warning is about the session it was asked for.
   const { answer, question } = useSlotAnswer(state, { sessionId, joinAs });
   const warning = answer.gradeWarning && dismissedWarning !== state ? answer.gradeWarning : null;
@@ -146,16 +156,7 @@ export function CheckInForm({
   if (saved) {
     return (
       <div className="flex flex-col gap-3">
-        <FormMessage tone={notLetIn ? "warning" : "success"}>
-          {notLetIn
-            ? tEntry("notLetInDone", { name: studentName })
-            : state.alreadyCheckedIn
-            ? t("sessionMode.alreadyCheckedInShort", { name: studentName })
-            : t(state.added === "enrolledCheckedIn" ? "joinChoice.doneEnrolledCheckedIn" : "sessionMode.checkedInAs", {
-                name: studentName,
-                status: tAttendance(state.attendanceStatus ?? "PRESENT"),
-              })}
-        </FormMessage>
+        <FormMessage tone={notLetIn ? "warning" : "success"} silent>{savedWords(state)}</FormMessage>
         {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
         {(() => {
           // Y14 — what was bought with the check-in, and any workbook that ran out.
@@ -272,7 +273,7 @@ export function CheckInForm({
 
       {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
       {answer.error && !answer.gradeWarning && !answer.entryWarning ? (
-        <PlaceRefusal registered={answer.registeredOnly !== undefined} place="session">
+        <PlaceRefusal answer={answer} registered={answer.registeredOnly !== undefined} place="session">
           {answer.error === "sessionFull" && answer.errorDate
             ? tErrors("sessionFullOn", { date: answer.errorDate })
             : tErrors(answer.error)}

@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { createExpenseAction } from "@/app/[locale]/(center)/expenses/actions";
 import { Field } from "@/components/shared/field";
 import { ErrorSummary } from "@/components/shared/error-summary";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -83,8 +83,6 @@ function ExpenseFormFields({
       <input type="hidden" name="locale" value={locale} />
       <MutationIdField />
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-
       <ErrorSummary fieldErrors={fieldErrors} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -155,6 +153,7 @@ function ExpenseFormFields({
         </Field>
       </div>
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <SubmitButton className="w-full sm:w-auto sm:self-start">{t("add")}</SubmitButton>
     </form>
   );

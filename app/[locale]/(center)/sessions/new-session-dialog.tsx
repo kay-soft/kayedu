@@ -28,6 +28,7 @@ import {
 } from "@/components/shared/dialog-shell";
 import { CutExample, CutField, PriceAndCutFields } from "@/components/shared/cut-field";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SessionKindField, type SessionKindValue } from "@/components/shared/session-kind-field";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
@@ -47,7 +48,7 @@ import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useDraftState } from "@/lib/client/form-draft";
 import { SEGMENTED_GROUP, segmentClass } from "@/components/ui/segmented";
 
@@ -211,6 +212,8 @@ export function NewSessionDialogContent({
     request ? offerToast(approveSessionRequestAction) : createSessionAction,
     IDLE_SESSION_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: (status) => (status === "created" ? tToast(request ? "requestApproved" : "sessionAdded") : null) });
 
   const hasClasses = classes.length > 0;
   // Kept with the draft: after a language switch the page no longer knows which time was pressed.
@@ -420,7 +423,7 @@ export function NewSessionDialogContent({
 
       <div className="flex flex-col gap-3">
         {answer.error && !CONFLICT_ERRORS.has(answer.error) ? (
-          <FormMessage>{tErrors(answer.error)}</FormMessage>
+          <AnswerMessage answer={answer}>{tErrors(answer.error)}</AnswerMessage>
         ) : null}
 
         <DialogSections>

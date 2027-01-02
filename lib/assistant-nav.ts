@@ -8,7 +8,7 @@ import { ROUTES } from "./routes.ts";
 /**
  * The assistant shell's nav (W7b, D-W37; docs/04 §11.36) — dynamic per
  * permission: Home, then each working page only when `assistantCan` grants its
- * key at one or more of the teacher's branches that allow assistants — or, from
+ * key at one or more of the teacher's branches — or, from
  * W8d (D-W41 items 9, 10), in one of the teacher's workspaces. Never a centre
  * nav item, never settlements, money records, the teacher's account or premium.
  */

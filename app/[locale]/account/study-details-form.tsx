@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { saveStudyDetailsAction } from "@/app/[locale]/account/study-actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { GradeBlockers } from "@/components/student/grade-blockers";
 import { StudyPicker } from "@/components/student/study-picker";
@@ -41,11 +41,6 @@ function StudyDetailsFormFields({
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {/* Y18 (D-Y18): a change refused while classes of the current grade are running — each with Leave class. */}
-      {state.error === "classesRunning" && state.blockers ? (
-        <GradeBlockers blockers={state.blockers} />
-      ) : state.error ? (
-        <FormMessage>{errorText(state.error)}</FormMessage>
-      ) : null}
 
       <StudyPicker
         data={data}
@@ -61,6 +56,11 @@ function StudyDetailsFormFields({
 
       <p className="text-xs text-text-secondary">{t("branchNote")}</p>
 
+      {state.error === "classesRunning" && state.blockers ? (
+        <GradeBlockers blockers={state.blockers} />
+      ) : state.error ? (
+        <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage>
+      ) : null}
       <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
         {t("save")}
       </SubmitButton>

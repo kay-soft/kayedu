@@ -10,6 +10,8 @@ import {
   saveAnswerAction,
   submitAttemptAction,
 } from "@/app/[locale]/(student)/student/assessments/actions";
+import { notify } from "@/components/ui/toast";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
@@ -65,6 +67,7 @@ export function AssessmentTaker({
 }) {
   const t = useTranslations("StudentAssessments.take");
   const tErrors = useTranslations("StudentAssessments.errors");
+  const tToast = useTranslations("Toasts");
   const locale = useLocale();
   const router = useRouter();
   const { attemptId, questions } = taking;
@@ -79,7 +82,7 @@ export function AssessmentTaker({
   const [save, setSave] = useState<SaveState>("idle");
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ key: string } | null>(null);
   const [leftMs, setLeftMs] = useState(taking.clock.endsAtMs - taking.clock.serverNowMs);
 
   const done = useRef(false);
@@ -141,26 +144,27 @@ export function AssessmentTaker({
   const submit = useCallback(async (force = false) => {
     if (done.current) return;
     setSubmitting(true);
-    setError(null);
+    setRefusal(null);
     const saved = await drain();
     if (done.current) return;
     if (!saved && !force) {
-      setError("network");
+      setRefusal({ key: "network" });
       setSubmitting(false);
       return;
     }
     try {
       const result = await submitAttemptAction(locale, attemptId);
       if (result.ok) {
+        notify("success", tToast("examSubmitted"));
         finish();
         return;
       }
-      setError(result.error);
+      setRefusal({ key: result.error });
     } catch {
-      setError("network");
+      setRefusal({ key: "network" });
     }
     setSubmitting(false);
-  }, [attemptId, drain, finish, locale]);
+  }, [attemptId, drain, finish, locale, tToast]);
 
   const reanchor = useCallback((clock: { endsAtMs: number; serverNowMs: number }) => {
     anchor.current = { leftMs: clock.endsAtMs - clock.serverNowMs, at: performance.now() };
@@ -522,10 +526,11 @@ export function AssessmentTaker({
 
       <div
         data-taker-bar
+        data-bottom-bar=""
         className="sticky bottom-0 z-10 border-t border-border bg-surface shadow-popover"
       >
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 short:pt-1.5 short:pb-1.5">
-          {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+          {refusal ? <AnswerMessage answer={refusal}>{tErrors(refusal.key)}</AnswerMessage> : null}
           {reviewing ? (
             <div className="flex items-center justify-between gap-2">
               <Button type="button" variant="outline" onClick={() => go(index)}>

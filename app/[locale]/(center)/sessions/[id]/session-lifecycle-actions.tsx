@@ -22,6 +22,7 @@ import { useRoomsFree } from "@/components/center/use-rooms-free";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { PaidStudentsNotice } from "@/components/shared/paid-students-notice";
 import type { SessionHoursDraft } from "@/components/shared/session-hours-dialog";
@@ -34,7 +35,7 @@ import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
 import type { SessionHoursView } from "@/lib/session-hours";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /** Errors `SlotConflictNotice` already explains — never shown twice. */
 const CONFLICT_ERRORS = new Set(["conflict", "conflictsNeedConfirmation"]);
@@ -119,6 +120,8 @@ export function SessionLifecycleActions({
   const locale = useLocale();
 
   const [cancelState, cancelFormAction, cancelPending] = useGuardedActionState(cancelSessionAction, IDLE_SESSION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(cancelState, { success: () => tToast("sessionCancelled") });
   const [open, setOpen] = useState<"reschedule" | "hours" | "rooms" | "cancel" | null>(null);
   // AA6 — what was typed in Change hours, when it turned out to be a reschedule.
   const [typed, setTyped] = useState<SessionHoursDraft | null>(null);
@@ -175,13 +178,13 @@ export function SessionLifecycleActions({
           >
             <input type="hidden" name="locale" value={locale} />
             <input type="hidden" name="sessionId" value={sessionId} />
-            {cancelState.error ? <FormMessage>{tErrors(cancelState.error)}</FormMessage> : null}
+            {cancelState.error ? <AnswerMessage answer={cancelState}>{tErrors(cancelState.error)}</AnswerMessage> : null}
           </DialogShell>
         </>
       ) : null}
       {cancelState.error && open !== "cancel" ? (
         <div className="col-span-2 sm:basis-full">
-          <FormMessage>{tErrors(cancelState.error)}</FormMessage>
+          <AnswerMessage answer={cancelState}>{tErrors(cancelState.error)}</AnswerMessage>
         </div>
       ) : null}
 
@@ -232,7 +235,7 @@ export function SessionLifecycleActions({
 function FormErrors({ state }: { state: SessionActionState }) {
   const tErrors = useTranslations("Sessions.errors");
   if (state.error && !CONFLICT_ERRORS.has(state.error)) {
-    return <FormMessage>{tErrors(state.error)}</FormMessage>;
+    return <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>;
   }
   return null;
 }
@@ -289,6 +292,7 @@ export function RescheduleDialog({
     request ? offerToast(request.action) : rescheduleSessionAction,
     IDLE_SESSION_STATE,
   );
+  useActionFeedback(state, { success: (status) => (status === "rescheduled" ? t("rescheduled") : null) });
 
   const [draft, setDraft] = useState({
     date,
@@ -470,6 +474,7 @@ function SessionRoomsDialog({
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(updateSessionRoomsAction, IDLE_SESSION_STATE);
+  useActionFeedback(state, { success: () => t("roomsSaved") });
   const [draft, setDraft] = useState<{ roomId: string | null; extraRoomIds: string[] } | null>(null);
   const chosen = draft ?? { roomId: roomSet.roomId || null, extraRoomIds: roomSet.extraRoomIds };
   const { answer, question } = useSlotAnswer(state, chosen);
@@ -509,12 +514,8 @@ function SessionRoomsDialog({
 
       <div className="flex flex-col gap-3">
         <FormErrors state={answer} />
-        {answer.status === "roomsUpdated" ? (
-          <FormMessage tone={answer.conflicts && answer.conflicts.length > 0 ? "warning" : "success"}>
-            {answer.conflicts && answer.conflicts.length > 0
-              ? t("roomsSavedWithConflict", { count: answer.conflicts.length })
-              : t("roomsSaved")}
-          </FormMessage>
+        {answer.status === "roomsUpdated" && answer.conflicts && answer.conflicts.length > 0 ? (
+          <FormMessage tone="warning">{t("roomsSavedWithConflict", { count: answer.conflicts.length })}</FormMessage>
         ) : null}
 
         <div>

@@ -20,7 +20,8 @@ import { ConfirmAction } from "@/components/shared/confirm-action";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
 import { FILTER_ROW_CLASS, FilterBarAction, FilterField } from "@/components/shared/filter-bar";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
+import { FieldError } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -102,7 +103,7 @@ export function PremiumConsole({ todayIso, latestIso }: { todayIso: string; late
       </Card>
 
       <div aria-live="polite" className="flex flex-col gap-3">
-        {state.error && state.account === undefined ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
+        {state.error && state.account === undefined ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
         {state.account === null ? (
           <EmptyState compact icon={<UserX />} title={t("noMatch")} />
         ) : state.account ? (
@@ -222,7 +223,7 @@ function AccountCard({
           {endError ? <FieldError>{t(`errors.${endError}`, { max })}</FieldError> : null}
         </form>
 
-        {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
 
         {held ? (
           <div className="flex flex-col gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">

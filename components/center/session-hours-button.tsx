@@ -92,6 +92,7 @@ export function BranchSessionHoursDialog({
         </>
       }
       errorText={(key) => tErrors(key, { names: answer.errorNames ?? "" })}
+      answer={answer}
       error={answer.error}
       fieldErrors={answer.fieldErrors}
       busy={busy.intervals}

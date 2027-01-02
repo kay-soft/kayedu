@@ -10,6 +10,7 @@ import { CatalogRequestStatusBadge, CatalogRequestThread } from "@/components/sh
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -174,7 +175,7 @@ function RequestDialog({
       <input type="hidden" name="locale" value={locale} />
       {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{t(`errors.${state.error}`, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`, state.errorValues)}</AnswerMessage> : null}
         {asked ? <FormMessage tone="info">{t("form.asked", { message: asked })}</FormMessage> : null}
         <Field id="catalog-request-kind" label={t("form.kind")}>
           <Select

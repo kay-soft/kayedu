@@ -91,6 +91,7 @@ import { THEME_COOKIE, THEME_SCRIPT, parseTheme, themeFromCookies } from "../lib
 import { EMPTY_TRAIL, backStep, nextTrail, type Visit } from "../lib/ui/nav-trail.ts";
 import { mergeFilterParams } from "../lib/ui/url-filter-params.ts";
 import { readSource } from "./lib/source.ts";
+import { findSenders, type Sender } from "./lib/up1-feedback-scan.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 
@@ -535,8 +536,9 @@ function checkPageSweepZ17() {
     /data-bottom-action-bar/.test(bar) &&
       !/aria-hidden className="h-\[calc/.test(bar) &&
       /body:has\(\[data-bottom-action-bar\]\)\s*\{\s*padding-bottom:/.test(css) &&
-      /body:has\(\[data-bottom-action-bar\]\) \[data-toast-viewport\]/.test(css) &&
-      /data-toast-viewport/.test(read("components/ui/toast.tsx")),
+      // UP1: what is at the bottom is measured (`toast-place.ts`), so every bar counts, and the keyboard.
+      /data-bottom-bar/.test(bar) &&
+      /--toast-lift/.test(read("components/ui/toast.tsx")),
   );
   for (const file of Z17_BOTTOM_ACTION_PAGES) {
     check(`${file}: the one main action is a BottomActionBar`, /<BottomActionBar>/.test(stripComments(read(file))));
@@ -1222,7 +1224,6 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(restricted)/account-suspended/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(restricted)/change-password/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(restricted)/accept-terms/page.tsx": "restricted screen (GO1) in the signed-out frame — AuthCard carries the heading",
-  "app/[locale]/(print)/students/[id]/consent/page.tsx": "print sheet — no app chrome (GO1 guardian consent form)",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/schedule/print/page.tsx": "print sheet — no app chrome (BUG10, the week for the wall)",
   "app/[locale]/(print)/students/[id]/card/page.tsx": "print sheet — no app chrome",
@@ -1765,6 +1766,91 @@ function checkActionsReport() {
     unreported.join(", "),
   );
 }
+
+/**
+ * UP1 (D-UP1-1): what sends an action and says nothing by the usual way, each with
+ * its reason. `success`: no toast after it is done. `error`: said by another part.
+ */
+const QUIET_SENDERS: Record<string, { success?: string; error?: string }> = {
+  "app/[locale]/(admin)/admin/billing/billing-dialogs.tsx result[0]": { error: "the dialogs that use the hook show the line" },
+  "app/[locale]/(admin)/admin/centers/support-open-dialog.tsx state": { success: "opens the branch, with support mode's banner" },
+  "app/[locale]/(admin)/admin/users/user-support.tsx state": { success: "the card turns into the temporary password, shown once" },
+  "app/[locale]/(auth)/forgot-password/forgot-password-form.tsx state": { success: "the page turns into the next step (type the code, or look in the email)" },
+  "app/[locale]/(auth)/invite/[token]/accept-invitation-form.tsx state": { success: "useAcceptedInvitation says it, with the role and the branch" },
+  "app/[locale]/(auth)/login/login-form.tsx state": { success: "goes into the app" },
+  "app/[locale]/(auth)/register/register-form.tsx state": { success: "goes into the app, or turns into \"Check your email\"" },
+  "app/[locale]/(center)/settlements/pay-teacher-button.tsx state": { success: "usePaidToast says the amount" },
+  "app/[locale]/(student)/student/assessments/start-attempt.tsx state": { success: "opens the exam" },
+  "app/[locale]/account/family-controls.tsx ": { error: "the two dialogs that use the hook show the line" },
+  "components/admin/workspace-view-open.tsx state": { success: "opens the workspace, with the view's banner" },
+  "components/assistants/join-assistant-form.tsx preview": { success: "a look at the code: the window asks to confirm" },
+  "components/workspaces/join-workspace-form.tsx preview": { success: "a look at the code: the window asks to confirm" },
+  "components/teacher/add-own-student.tsx found": { success: "a search: the students it found" },
+  "components/teacher/bring-from-lists.tsx state": { success: "the card turns into the list of who was added and who was not" },
+  "components/teacher/workspaces/workspace-join-link-card.tsx state": { success: "the card turns into the link, shown once" },
+};
+
+/** UP1: actions called without a hook, each with what the person sees. Anything else uses `useGuardedActionState`. */
+const DIRECT_CALLS: Record<string, string> = {
+  listCopyClassesAction: "read", previewClassCopyAction: "read", copyClassAction: "the window turns into the list of copies",
+  previewHolidayAddAction: "read", previewHolidayRemovalAction: "read", addHolidayAction: "toast", removeHolidayAction: "toast",
+  resolveReceptionInputAction: "read", resolveReceptionStudentAction: "read", searchAddAttendeeCandidatesAction: "read",
+  saveWeeklyHoursAction: "toast", repeatSpecialDayAction: "toast", deleteSpecialDayAction: "toast", updateSpecialDayAction: "toast", saveSpecialDaysAction: "toast",
+  removeMemberAction: "toast", setDefaultExperienceAction: "toast", submitAttemptAction: "toast",
+  endTermClassesAction: "the window turns into what was ended", previewStudentBulkAction: "read",
+  saveAnswerAction: "\"Saved\" beside the timer, for every answer", attemptHeartbeatAction: "no button",
+  addToFutureSessionAction: "the panel's caller says it: a toast, or the desk's result in its place",
+  checkInAction: "the panel's caller says it: a toast, or the desk's result in its place",
+  grantPremiumAction: "the one action its hook is given", extendPremiumAction: "the one action its hook is given",
+  revokePremiumAction: "the one action its hook is given", lookupPremiumAccountAction: "read",
+  assistantWorkspaceCheckBuyerAction: "read", assistantWorkspaceSearchBuyersAction: "read", assistantWorkspaceSessionBuyersAction: "read",
+  workspaceCheckWorkbookBuyerAction: "read", workspaceSearchWorkbookBuyersAction: "read", workspaceSessionWorkbookBuyersAction: "read",
+  previewDiscountAction: "read", lookupPersonByPhoneAction: "read", requestTermsAction: "read", loadNotificationPanelAction: "read",
+  reportBoundaryErrorAction: "no button", forgetStaleExperienceAction: "no button",
+  saveOwnLocaleAction: "the page changes its language", saveOwnThemeAction: "the page changes its colours",
+};
+
+/** UP1: forms that post to an action themselves. Each leads to another page. */
+const PLAIN_FORMS = new Set([
+  "signOutAction", "selectCenterAction", "selectTeacherBranchAction", "switchExperienceAction",
+  "exitSupportAction", "exitWorkspaceViewAction", "openNotificationAction", "remindYearLaterAction",
+]);
+
+/** UP1 (D-UP1-1, docs/04 §14.2): every button that sends something says what happened, where the person is. */
+function checkEveryAnswerIsSeen() {
+  console.log("\nEvery save is seen (UP1)");
+  const { senders, direct, forms } = findSenders(ROOT);
+  const quiet = (sender: Sender) => QUIET_SENDERS[`${sender.file} ${sender.state}`] ?? {};
+  const where = (sender: Sender) => `${sender.file}:${sender.line} (${sender.state || sender.by})`;
+  const noSuccess = senders.filter((sender) => !sender.success && !quiet(sender).success);
+  const noError = senders.filter((sender) => !sender.error && !quiet(sender).error);
+  check(
+    `Every action says it is done: a toast, or a reason here (${senders.length} places)`,
+    senders.length > 200 && noSuccess.length === 0,
+    noSuccess.map(where).join(", "),
+  );
+  check("Every action says why it was refused: a toast, and the line beside the button", noError.length === 0, noError.map(where).join(", "));
+  const unknown = direct.filter((call) => !(call.by in DIRECT_CALLS));
+  check("An action is called without the hook only where this list says what the person sees", unknown.length === 0, unknown.map(where).join(", "));
+  const plain = forms.filter((form) => !PLAIN_FORMS.has(form.by));
+  check("A form posts to an action by itself only when it leads to another page", plain.length === 0, plain.map(where).join(", "));
+  const used = new Set(senders.map((sender) => `${sender.file} ${sender.state}`));
+  const stale = Object.keys(QUIET_SENDERS).filter((key) => !used.has(key));
+  check("The list of quiet places names only places that exist", stale.length === 0, stale.join(", "));
+
+  // A refusal shown by `FormMessage` alone is a line that may be out of sight.
+  const lines = FILES.filter((file) => file.endsWith(".tsx")).flatMap((file) =>
+    [...stripComments(readSource(join(ROOT, file))).matchAll(/<FormMessage(?: className="[^"]*")?>\{\w+(?:\.has\([^)]*\) \? \w+)?\(\w*[sS]tate\.error\b/g)].map(() => file),
+  );
+  check("An answer's refusal is an AnswerMessage (the line and the toast), never a FormMessage alone", lines.length === 0, lines.join(", "));
+  const silentBars = FILES.filter((file) => file.endsWith(".tsx")).filter((file) => {
+    const source = stripComments(readSource(join(ROOT, file)));
+    return /<div[^>]*className="sticky bottom-0/.test(source) && !/data-bottom-bar/.test(source) && !BARS_IN_A_POPOVER.has(file);
+  });
+  check("Every bar fixed at the bottom is marked, so a toast stands above it", silentBars.length === 0, silentBars.join(", "));
+}
+
+const BARS_IN_A_POPOVER = new Set(["components/shared/date-filter.tsx"]);
 
 /** The auth actions that end in `redirect()` — they never return to a form. */
 const VOID_ACTION_ALLOWLIST: Record<string, string> = {
@@ -2319,6 +2405,7 @@ checkRtlCentring();
 console.log("\nFeedback (DES)");
 checkRouteGroupBoundaries();
 checkActionsReport();
+checkEveryAnswerIsSeen();
 checkActionsReturnResults();
 checkNoSilentCatches();
 console.log("\nSoft URL state (T4)");

@@ -11,6 +11,7 @@ import {
   removeHolidayAction,
 } from "@/app/[locale]/(center)/classes/actions";
 import { SlotConflictNotice } from "@/components/center/slot-conflict-notice";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field } from "@/components/shared/field";
@@ -82,7 +83,9 @@ function HolidaysBody({ holidays, todayIso }: { holidays: HolidayRow[]; todayIso
   const [step, setStep] = useState<Step>({ kind: "calendar" });
   const [selected, setSelected] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string } | null>(null);
+  const error = failure?.text ?? null;
+  const setError = (text: string | null) => setFailure(text === null ? null : { text });
   const [dateError, setDateError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -189,7 +192,7 @@ function HolidaysBody({ holidays, todayIso }: { holidays: HolidayRow[]; todayIso
     return (
       <ConfirmPanel
         title={t("addConfirmTitle", { date: formatDay(dayOf(step.date), locale) })}
-        error={error}
+        error={failure}
         actions={
           <>
             <PanelButton variant="outline" onClick={backToCalendar} disabled={pending}>
@@ -238,7 +241,7 @@ function HolidaysBody({ holidays, todayIso }: { holidays: HolidayRow[]; todayIso
       return (
         <ConfirmPanel
           title={t("removeTitle", { date })}
-          error={error}
+          error={failure}
           actions={
             <>
               <PanelButton variant="outline" onClick={backToCalendar} disabled={pending}>
@@ -262,7 +265,7 @@ function HolidaysBody({ holidays, todayIso }: { holidays: HolidayRow[]; todayIso
       <ConfirmPanel
         title={t("restoreTitle", { count: offered })}
         description={t("restoreDescription", { date })}
-        error={error}
+        error={failure}
         actions={
           <>
             <PanelButton variant="outline" onClick={backToCalendar} disabled={pending}>
@@ -308,7 +311,7 @@ function HolidaysBody({ holidays, todayIso }: { holidays: HolidayRow[]; todayIso
 
   return (
     <div className="@container flex flex-col gap-3">
-      {error ? <FormMessage>{error}</FormMessage> : null}
+      {error ? <AnswerMessage answer={failure}>{error}</AnswerMessage> : null}
       <div className="grid items-start gap-3 @xl:grid-cols-[auto_minmax(0,1fr)]">
         <div className="flex flex-col gap-3">
           <div className="flex justify-center rounded-xl border border-border">
@@ -428,7 +431,7 @@ function ConfirmPanel({
 }: {
   title: string;
   description?: string;
-  error: string | null;
+  error: { text: string } | null;
   actions: ReactNode;
   children: ReactNode;
 }) {
@@ -440,7 +443,7 @@ function ConfirmPanel({
         </h3>
         {description ? <p className="mt-0.5 text-xs text-text-muted">{description}</p> : null}
       </div>
-      {error ? <FormMessage>{error}</FormMessage> : null}
+      {error ? <AnswerMessage answer={error}>{error.text}</AnswerMessage> : null}
       {children}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{actions}</div>
     </section>

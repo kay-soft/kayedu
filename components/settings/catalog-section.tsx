@@ -19,7 +19,7 @@ import {
   SettingsListRow,
 } from "@/components/settings/settings-list";
 import { PriceAndCutFields } from "@/components/shared/cut-field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Field } from "@/components/shared/field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
@@ -334,7 +334,7 @@ function CatalogRow({
 
           {updateState.error ? (
             <div className="sm:basis-full">
-              <FormMessage>{tErrors(updateState.error, updateState.errorValues)}</FormMessage>
+              <AnswerMessage answer={updateState}>{tErrors(updateState.error, updateState.errorValues)}</AnswerMessage>
             </div>
           ) : null}
 
@@ -508,9 +508,9 @@ function CatalogRow({
       }
       notice={
         deselectState.error || toggleState.error ? (
-          <FormMessage>
+          <AnswerMessage answer={deselectState.error ? deselectState : toggleState}>
             {tErrors((deselectState.error ?? toggleState.error)!, deselectState.errorValues)}
-          </FormMessage>
+          </AnswerMessage>
         ) : null
       }
     />

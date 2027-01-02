@@ -21,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FAST_NAME_MAX, FAST_NAMES_PER_FORM, fastNameKey, fastNameProblem, fastNamesFrom, tidyFastName } from "@/lib/fast-name";
 import { formatNumber } from "@/lib/format";
 import { useRouter } from "@/lib/i18n/navigation";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
 import { IDLE_FAST_NAME_STATE, type FastNameActionState } from "@/lib/validation/fast-attendance";
 import { MUTATION_ID_FIELD } from "@/lib/validation/mutation-id";
@@ -79,6 +79,7 @@ export function FastNameForm({
 }) {
   const t = useTranslations("FastAttendance.form");
   const tReception = useTranslations("Reception");
+  const tToast = useTranslations("Toasts");
   const errorText = useFastNameError();
   const locale = useLocale();
   const router = useRouter();
@@ -111,6 +112,11 @@ export function FastNameForm({
       throw cause;
     }
   }, IDLE_FAST_NAME_STATE);
+  useActionFeedback(state, {
+    success: () => tToast("added"),
+    // The same name again is a question, asked where the names wait.
+    error: (key, answer) => (answer.sameNames && answer.sameNames.length > 0 ? null : errorText(key)),
+  });
   // Someone changed the session's discount: show the new one before they press again.
   useEffect(() => {
     if (state.error === "sessionDiscountChanged") router.refresh();

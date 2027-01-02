@@ -4,11 +4,12 @@ import { Check, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { IDLE_APPROVALS_STATE, type ApprovalsActionState } from "@/lib/validation/approvals";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 
 type DecisionAction = (state: ApprovalsActionState, formData: FormData) => Promise<ApprovalsActionState>;
 
@@ -35,7 +36,10 @@ export function BookingActions({
   const locale = useLocale();
 
   const [approveState, approve] = useGuardedActionState(approveAction, IDLE_APPROVALS_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(approveState, { success: () => tToast("bookingApproved") });
   const [declineState, decline] = useGuardedActionState(declineAction, IDLE_APPROVALS_STATE);
+  useActionFeedback(declineState, { success: () => tToast("bookingDeclined") });
 
   if (approveState.status === "approved") {
     return <Badge variant="success">{t("bookings.approved")}</Badge>;
@@ -44,11 +48,12 @@ export function BookingActions({
     return <Badge variant="danger">{t("bookings.declined")}</Badge>;
   }
 
-  const error = approveState.error ?? declineState.error;
+  const answer = newestAnswer(approveState, declineState);
+  const error = answer.error;
 
   return (
     <div className="flex flex-col items-stretch gap-2 lg:items-end">
-      {error ? <FormMessage className="text-xs">{tErrors(error)}</FormMessage> : null}
+      {error ? <AnswerMessage answer={answer} className="text-xs">{tErrors(error)}</AnswerMessage> : null}
       <div className="grid grid-cols-2 gap-2 lg:w-64">
         <ConfirmAction
           label={t("decline")}

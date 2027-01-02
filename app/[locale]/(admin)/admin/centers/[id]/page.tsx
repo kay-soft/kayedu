@@ -7,7 +7,6 @@ import {
   BranchEditForm,
   BranchPauseCard,
 } from "@/app/[locale]/(admin)/admin/centers/branch-tools";
-import { BranchSettingsForm } from "@/app/[locale]/(admin)/admin/centers/branch-settings-form";
 import { BranchStateCard } from "@/app/[locale]/(admin)/admin/centers/branch-state-card";
 import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/lifecycle-badge";
 import { VisibilityWindowForm } from "@/app/[locale]/(admin)/admin/centers/visibility-window-form";
@@ -256,18 +255,6 @@ export default async function AdminCenterDetailPage({
                     centerId={center.id}
                     centerDataVisibilityDays={settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS}
                     teacherDataVisibilityDays={settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS}
-                  />
-                </CardContent>
-              </Card>
-            </section>
-            <section className="mb-6 flex min-w-0 break-inside-avoid flex-col gap-3">
-              {/* Y5 (D-Y05): branch settings only a platform admin changes. */}
-              <SectionHeader title={t("detail.settingsTitle")} description={t("detail.settingsDescription")} />
-              <Card>
-                <CardContent>
-                  <BranchSettingsForm
-                    centerId={center.id}
-                    allowTeacherAssistants={settings?.allowTeacherAssistants ?? true}
                   />
                 </CardContent>
               </Card>

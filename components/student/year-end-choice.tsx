@@ -5,10 +5,10 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { decideYearAction } from "@/app/[locale]/account/year-actions";
 import { GradeBlockers } from "@/components/student/grade-blockers";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_YEAR_DECISION_STATE } from "@/lib/validation/school-year";
 
 /** The prompt as the page shows it — names already in the reader's language. */
@@ -44,11 +44,14 @@ export function YearEndChoice({
   const t = useTranslations("YearEnd");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(decideYearAction, IDLE_YEAR_DECISION_STATE);
+  useActionFeedback(state, {
+    success: (status) => (status === "moved" ? t("moved.title", { grade: prompt.toGrade }) : status === "stayed" ? t("stayed.title", { grade: prompt.fromGrade }) : null),
+  });
 
   if (state.status) {
     const grade = state.status === "moved" ? prompt.toGrade : prompt.fromGrade;
     return (
-      <div className="flex flex-col gap-3" role="status">
+      <div className="flex flex-col gap-3">
         <p className="text-sm font-medium text-text-primary">{t(`${state.status}.title`, { grade })}</p>
         <p className="text-sm text-text-secondary">{t(`${state.status}.body`, { grade })}</p>
         {done}
@@ -70,7 +73,7 @@ export function YearEndChoice({
       {state.error === "classesRunning" && state.blockers ? (
         <GradeBlockers blockers={state.blockers} fromDialog={fromDialog} />
       ) : state.error ? (
-        <FormMessage>{t(`errors.${state.error}`)}</FormMessage>
+        <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage>
       ) : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <Button

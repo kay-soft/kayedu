@@ -34,8 +34,8 @@ import { phoneRecordSchema, type PhoneRecordsState } from "@/lib/validation/phon
  * field — and every rule (slots, refusals, single use, rate limit, audit) is
  * in `lib/db/parents.ts`. Error keys resolve under `Family.errors`.
  *
- * None of these lives under `app/[locale]/(parent)/`: the parent portal has
- * one write of its own, a guardian consent (GO1; `check:parent` allows only it).
+ * None of these lives under `app/[locale]/(parent)/`: the parent portal
+ * writes nothing (UP1; `check:parent` fails on a Server Action there).
  */
 
 function revalidateFamily(locale: string) {

@@ -4,12 +4,13 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { IDLE_ADMIN_ACTION_STATE } from "@/app/[locale]/(admin)/admin/centers/action-state";
 import { updateOrganizationBranchLimitAction } from "@/app/[locale]/(admin)/admin/organizations/actions";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
+import { FieldError } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MAX_BRANCH_LIMIT } from "@/lib/branch-setup";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * The organization's branch limit (F1) — platform admin only, audited
@@ -33,6 +34,7 @@ export function BranchLimitForm({
     updateOrganizationBranchLimitAction,
     IDLE_ADMIN_ACTION_STATE,
   );
+  useActionFeedback(state, { success: () => t("limit.saved") });
 
   return (
     <form action={formAction} className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -63,8 +65,7 @@ export function BranchLimitForm({
 
       <SubmitButton className="sm:w-auto">{t("limit.save")}</SubmitButton>
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "saved" ? <FormMessage tone="success">{t("limit.saved")}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </form>
   );
 }

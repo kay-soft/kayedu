@@ -145,7 +145,7 @@ Cleaned at the end (22:19): the clean-up tools find no test account, session or 
 | Prompt | What changed (one line) | Migration | Protected assertions changed | Status |
 |---|---|---|---|---|
 | TIDY | Nineteen finished prompts, logs and reports, five unused pictures and 6.1 GB of old test output are gone; what was open in them is in the backlog | None | None | done, 2 January 2027 |
-| UP1 | | | | |
+| UP1 | Every button says its answer where the person is; the branch's own order of payment methods; the past 7 days and Earlier sessions; the guardian's consent, the under-15 question and the switch for assistants are gone | `20270116090000_up1_small_changes`, on staging and dev | Four, all from the prompt's OLD → NEW (UP1's section) | done, 2 January 2027; the browser tests wait for CHECK |
 | UP2 | | | | |
 | UP3 | | | | |
 | UP4 | | | | |
@@ -156,7 +156,7 @@ Cleaned at the end (22:19): the clean-up tools find no test account, session or 
 
 ## Needs your approval
 
-Nothing from this batch yet. FINAL's four are above; `docs/LAUNCH-batch.md` UP1, number 8, answers them.
+Nothing. FINAL's four were approved by the founder (UP1, number 8): 1, accountants stay without "Money by payment method"; 2, the Privacy sentence; 3, the reading of `recordCheckIn`; 4, the time limits, and the Owner's menu test now has 6 minutes.
 
 ---
 
@@ -224,3 +224,83 @@ D-TIDY-1 to 5, in `docs/00` §5.1. In short: old logs are read from git; comment
 1. **`README.md`: answered and done** (2 January 2027). It was the one of an empty Next.js project. Now it says what KayEdu is, how to run it, and which document to read.
 2. **Backlog 101: approved by the founder** (2 January 2027). The old invitation and share-code functions go in a small prompt, not before about 29 January 2027.
 3. **Nothing on the site changed.** There is nothing to check by hand, except to read `docs/14` §2, step 6, before Kamal starts at Meta.
+
+---
+
+## UP1 — Saved, seen, and small changes (2 January 2027)
+
+| Item | Status | What to look at |
+|---|---|---|
+| 1. "Saved" is seen where the person is | done | Save anything on a phone: the message stands above the bottom bar |
+| 1b. Backlog 100, messages lost with their row | done, entry closed | A student's **Leave class**; Staff → **Revoke** an invitation |
+| 2. "Allow teacher assistants" is gone | done | KayEdu → a branch: no such card |
+| 3. Guardian's consent and "Are you under 15?" are gone | done | A student's page; sign-up as a student; `/terms`, `/privacy` |
+| 4. A payment starts on the first method of the branch's list | done | Settings → Payment methods: **Move up**, **Move down** |
+| 5. Full-screen button for staff and teachers only | done | A student's page does not have it |
+| 6. Past 7 days, then **Earlier sessions** | done | A student's Schedule, and the parent's |
+| 7. **Join as an assistant**, **Join as premium** | done | Account, as a new student |
+| 8. FINAL's approvals | done | `e2e/navigation.spec.ts`: 6 minutes for the Owner |
+
+### How many places (item 1)
+
+Counted by the same tool, before and after. **264 places** in the app send something to the server through the shared hook (266 before; two were deleted with the consent).
+
+| | Before | After |
+|---|---|---|
+| Said nothing in a toast when it worked | 120 | 15, each with its reason |
+| Said nothing in a toast when it was refused | 219 | 2, where the window that uses it says it |
+| **Changed: one or both were missing** | **221** | |
+
+The 15 are windows or pages that turn into the result (a code, a temporary password, "Check your email"), a sign-in, or a search. The list with the reasons is `QUIET_SENDERS` in `scripts/design-check.ts`; 44 more calls that are mostly reads are in `DIRECT_CALLS`. An exam's answer keeps its "Saved" beside the clock, because a toast for every answer would cover the questions.
+
+### Decisions
+
+D-UP1-1 to -8, in full in `docs/00` §5.1. Mine, and worth a look:
+
+- **The message is said the moment the answer arrives**, by what sent it, and not by the button. So it does not matter that the button is gone.
+- **A question is not an error.** "This student is in another grade" opens its window with no red message.
+- **The order of payment methods is the branch's**, one for everybody, and is written to the Audit trail. A method that is off has no place; a new one comes last.
+- **Earlier sessions skips empty months:** the arrows go to the next month that has a session.
+- **Premium that has ended is an offer again;** premium that starts on a later day is not.
+
+### Migration
+
+`20270116090000_up1_small_changes`, additive: `CenterPaymentMethod.position`, and every branch's `allowTeacherAssistants` is now `true`. On staging and on dev; `check:rls` passes on both, and neither differs from the schema. **Production needs it before the code.** Nothing was dropped: the consent columns and the under-15 answers are on the list of backlog 102, and wait for the lawyer.
+
+### Checks run
+
+- `tsc`, `prisma validate`, `npm run build`: pass. `eslint`: no error; three warnings that were there before.
+- `check:messages` 89, `check:design` 458, `check:rtl` 7.
+- **On throwaway local databases, all pass.** The 14 named: `assistants` 196, `parent` 277, `people` 317, `account` 227, `student-portal` 379, `payment-methods` 63, `payments` 150, `fast-attendance` 48, `admin` 535, `permissions` 256, `phone-match` 181, `public` 179, `audit-retention` 43, `export` 104.
+- And 35 more whose screens or tests changed, among them `private-students` 293, `workspaces` 610, `assessments` 696, `security` 118, `isolation` 95.
+
+New checks: every button of the app (`check:design`, "Every save is seen"); the real hooks run in React with their row, window or page taken away, and the 22 buttons of backlog 100 by name (`check:account`); the order of methods (`check:payment-methods`); the 7 days and the earlier months, as the real pages send them (`check:student-portal`, `check:parent`); the two offers (`check:permissions`).
+
+**How backlog 100 was tried:** the shared hook was really run for a row that goes away, and each of the 22 buttons is checked to use it with both messages. The buttons themselves were not pressed in a browser; five of them now have a line for it in the browser tests.
+
+### Written, not run
+
+- **Browser tests:** `e2e/saved.spec.ts` is new (the message above the bar, focus on the wrong field, the full-screen button, Earlier sessions). Brought up to date: `account-tabs`, `assessments`, `assistants`, `data-export`, `legal`, `navigation`, `owner`, `parent`, `phone`, `student`, `workspace-join-link`, `workspaces`. A refusal is on the page twice now (line and toast), so a test that looked for one of them takes the first.
+- **Seed:** Heliopolis starts on InstaPay and Maadi on Cash, with its check in `seed:verify` and its line in "Demo tour". Staging and dev show it after their next wipe and seed.
+
+### Assertions changed
+
+Protected, each by the prompt's OLD → NEW:
+
+| Where | OLD | NEW |
+|---|---|---|
+| `check:assistants`, `check:admin`, `bug6-cases.ts` | A branch that switched assistants off is closed to them | Always on; the old column changes nothing |
+| `check:parent`, `check:assessments` | The parent's portal has one action, the consent | It has none |
+| `check:security`, `check:parent`, `check:people`, `check:account`, `bug5-cases.ts` | A guardian's consent is recorded; "Are you under 15?" is asked, kept with the login, and closes the family codes | None of it is asked, written or read (a new check: no code names the columns) |
+| `scripts/lib/bug1-cases.ts` | Money out starts on Cash, by name | It starts on the first of the branch's list |
+
+Only how the code is written moved, and the check is as strict: `check:workspaces` (the parent's page asks about a workspace for the room alone), `check:people` ("added, but not to…" has one more value), `check:permissions` (the tabs carry the two offers), `check:audit-retention` (`student.consent` is an old action now, and its sentence stays).
+
+### Please check by hand
+
+1. **On your phone**, in English and Arabic: save something in Settings, and something in a window. The message is above the bottom bar, above the window's buttons and above the keyboard.
+2. Press **Save** with a required field empty, far down a long form: the page moves to it.
+3. As a student, leave a class. As the Owner, revoke an invitation. The message stays although the row is gone.
+4. Settings → Payment methods: move InstaPay up. Reception, Refund, Add expense and Sell a workbook all start on it.
+5. As a student and as a parent: Schedule shows 7 days back, then **Earlier sessions**, month by month.
+6. Account as a new student shows **Join as an assistant** and **Join as premium**.

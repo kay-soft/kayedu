@@ -13,10 +13,10 @@ export type FilterOption = { value: string; label: string };
  * The Students list's filters (Y7, D-Y07): **Status** (Active by default,
  * Inactive, All), **Education system** (AA4) and **Grade** (the branch's own,
  * matched against what it has on file only — never a past grade or the
- * account's) and **Guardian consent** (GO1: all, or Consent missing). ADD7
+ * account's). ADD7
  * (decision 8): **Teacher** (of a class they are in now), **Class** and
  * **Private students**, shown only where the branch has one. URL state
- * (`?status=`, `?system=`, `?grade=`, `?consent=`, `?teacher=`, `?class=`,
+ * (`?status=`, `?system=`, `?grade=`, `?teacher=`, `?class=`,
  * `?private=`), soft (T4); a sheet on a phone (`ListFilters`).
  * "Grade differs from account" is not here: it is the header's toggle chip.
  */
@@ -26,7 +26,6 @@ export function StudentFilters({
   grades,
   system,
   systems,
-  consentMissing,
   teacher,
   teachers,
   classGroup,
@@ -40,8 +39,6 @@ export function StudentFilters({
   grades: FilterOption[];
   system: string;
   systems: FilterOption[];
-  /** GO1 (D-GO1-7): only students whose guardian's consent is needed and not received. */
-  consentMissing: boolean;
   teacher: string;
   teachers: FilterOption[];
   classGroup: string;
@@ -53,7 +50,7 @@ export function StudentFilters({
   resetHref: string;
 }) {
   const t = useTranslations("People.listFilters");
-  const activeCount = [status !== "active", grade, system, consentMissing, teacher, classGroup, privateOnly].filter(Boolean).length;
+  const activeCount = [status !== "active", grade, system, teacher, classGroup, privateOnly].filter(Boolean).length;
 
   return (
     <ListFilters
@@ -87,12 +84,6 @@ export function StudentFilters({
                   {option.label}
                 </option>
               ))}
-            </Select>
-          </FilterField>
-          <FilterField label={t("consent")} htmlFor={`${prefix}-consent`} className="md:min-w-44">
-            <Select id={`${prefix}-consent`} name="consent" defaultValue={consentMissing ? "missing" : ""} submitOnChange>
-              <option value="">{t("consentAny")}</option>
-              <option value="missing">{t("consentMissing")}</option>
             </Select>
           </FilterField>
           {teachers.length > 0 ? (

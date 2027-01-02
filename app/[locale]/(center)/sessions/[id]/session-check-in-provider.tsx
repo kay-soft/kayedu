@@ -94,7 +94,6 @@ export function SessionCheckInProvider({
   // Kept after closing so the dialog's exit transition still has content.
   const [target, setTarget] = useState<CheckInTarget | null>(null);
   const [generation, setGeneration] = useState(0);
-  const [lastMethodId, setLastMethodId] = useState<string | null>(null);
 
   const requestCheckIn = useCallback<RequestCheckIn>((next) => {
     setTarget(next);
@@ -105,8 +104,7 @@ export function SessionCheckInProvider({
   const cancel = useCallback(() => setOpen(false), []);
 
   const saved = useCallback(
-    (result: SessionActionState, methodId: string, name: string) => {
-      if (methodId) setLastMethodId(methodId);
+    (result: SessionActionState, name: string) => {
       setOpen(false);
       if (result.status === "notLetIn") {
         notify("info", tEntry("notLetInDone", { name }));
@@ -162,11 +160,10 @@ export function SessionCheckInProvider({
               priceLabel={priceLabel}
               paymentMethods={paymentMethods}
               recordPayment={canRecordPayment}
-              defaultMethodId={lastMethodId}
               discount={discount}
               workbooks={workbooks}
               backdated={backdated}
-              onSaved={(result, methodId) => saved(result, methodId, target.name)}
+              onSaved={(result) => saved(result, target.name)}
               onCancel={cancel}
             />
           ) : null}

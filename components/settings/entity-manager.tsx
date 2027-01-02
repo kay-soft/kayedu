@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useState, type ReactNode } from "react";
-import { Inbox, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Inbox, Pencil, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -15,6 +15,7 @@ import {
   SettingsListHeader,
   SettingsListRow,
 } from "@/components/settings/settings-list";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +63,8 @@ type EntityManagerProps = {
   updateAction: EntityAction;
   toggleAction: EntityAction;
   deleteAction: EntityAction;
+  /** UP1 (D-UP1-4) — the list has an order of its own: Move up and Move down on each active row. */
+  moveAction?: EntityAction;
   /**
    * Where the create form lives: an always-open card above the list (the M2
    * default the rooms screen uses), or behind an "Add" button that opens the
@@ -106,11 +109,13 @@ export function EntityManager({
   updateAction,
   toggleAction,
   deleteAction,
+  moveAction,
   addVia = "card",
   bare = false,
   labels,
 }: EntityManagerProps) {
   const t = useTranslations("Settings.common");
+  const ordered = records.filter((record) => record.active);
 
   const rows =
     records.length === 0 ? (
@@ -126,6 +131,7 @@ export function EntityManager({
           columns={fields.map((field) => ({ key: field.name, label: field.label }))}
           statusLabel={t("status")}
           actionsLabel={t("actions")}
+          actionsSize={moveAction ? "wide" : undefined}
         />
 
         {records.map((record) => (
@@ -137,6 +143,8 @@ export function EntityManager({
             toggleAction={toggleAction}
             deleteAction={deleteAction}
             editLabel={labels.edit}
+            move={moveAction && record.active ? { action: moveAction, place: ordered.indexOf(record), last: ordered.length - 1 } : undefined}
+            wide={moveAction !== undefined}
           />
         ))}
       </SettingsList>
@@ -228,8 +236,6 @@ function EntityCreateForm({
     >
       <input type="hidden" name="locale" value={locale} />
 
-      {state.error ? <FormMessage>{tErrors(state.error, state.errorValues)}</FormMessage> : null}
-
       <EntityFields
         fields={fields}
         idPrefix="create"
@@ -237,6 +243,7 @@ function EntityCreateForm({
         translateError={tErrors}
       />
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error, state.errorValues)}</AnswerMessage> : null}
       <SubmitButton className="w-full sm:w-auto sm:self-start">
         <Plus className="size-4" aria-hidden />
         {t("add")}
@@ -334,7 +341,7 @@ function AddEntityDialogBody({
     >
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error, state.errorValues)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error, state.errorValues)}</AnswerMessage> : null}
         <EntityFields
           fields={fields}
           idPrefix="create"
@@ -346,6 +353,42 @@ function AddEntityDialogBody({
   );
 }
 
+/** UP1 (D-UP1-4): one step up or down. The two share a cell, so the row keeps its button grid. */
+function MoveButtons({ id, name, action, place, last }: { id: string; name: string; action: EntityAction; place: number; last: number }) {
+  const t = useTranslations("Settings.common");
+  const tErrors = useTranslations("Settings.errors");
+  const locale = useLocale();
+  const [state, formAction, pending] = useGuardedActionState(action, IDLE_ACTION_STATE);
+  useActionFeedback(state, {
+    success: (status) => (status === "moved" ? t("moved", { name }) : null),
+    error: (key) => tErrors(key),
+  });
+  return (
+    <form action={formAction} className="flex items-center justify-center gap-1">
+      <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="id" value={id} />
+      {(["up", "down"] as const).map((direction) => {
+        const label = t(direction === "up" ? "moveUp" : "moveDown", { name });
+        return (
+          <Button
+            key={direction}
+            type="submit"
+            name="direction"
+            value={direction}
+            variant="ghost"
+            size="icon"
+            disabled={pending || place === (direction === "up" ? 0 : last)}
+            aria-label={label}
+            title={label}
+          >
+            {direction === "up" ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />}
+          </Button>
+        );
+      })}
+    </form>
+  );
+}
+
 function EntityRow({
   record,
   fields,
@@ -353,6 +396,8 @@ function EntityRow({
   toggleAction,
   deleteAction,
   editLabel,
+  move,
+  wide,
 }: {
   record: EntityRecord;
   fields: EntityField[];
@@ -360,6 +405,8 @@ function EntityRow({
   toggleAction: EntityAction;
   deleteAction: EntityAction;
   editLabel?: string;
+  move?: { action: EntityAction; place: number; last: number };
+  wide?: boolean;
 }) {
   const t = useTranslations("Settings.common");
   const tErrors = useTranslations("Settings.errors");
@@ -367,14 +414,18 @@ function EntityRow({
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [state, formAction] = useGuardedActionState(updateAction, IDLE_ACTION_STATE);
+  useActionFeedback(state, { success: () => t("saved") });
   const [deleteState, deleteFormAction] = useGuardedActionState(
     deleteAction,
     IDLE_ACTION_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(deleteState, { success: (status) => tToast(status === "deactivated" ? "deactivatedInstead" : "deleted") });
   const [toggleState, toggleFormAction] = useGuardedActionState(
     toggleAction,
     IDLE_ACTION_STATE,
   );
+  useActionFeedback(toggleState, { success: () => tToast("saved") });
 
   if (editing) {
     return (
@@ -383,14 +434,8 @@ function EntityRow({
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="id" value={record.id} />
 
-          {state.error ? (
-            <FormMessage>{tErrors(state.error, state.errorValues)}</FormMessage>
-          ) : null}
-          {deleteState.error ? (
-            <FormMessage>{tErrors(deleteState.error, deleteState.errorValues)}</FormMessage>
-          ) : null}
           {deleteState.status === "deactivated" ? (
-            <FormMessage tone="info">{t("deactivatedInstead")}</FormMessage>
+            <FormMessage tone="info" silent>{t("deactivatedInstead")}</FormMessage>
           ) : null}
 
           <EntityFields
@@ -401,6 +446,12 @@ function EntityRow({
             translateError={tErrors}
           />
 
+          {deleteState.error ? (
+            <AnswerMessage answer={deleteState}>{tErrors(deleteState.error, deleteState.errorValues)}</AnswerMessage>
+          ) : null}
+          {state.error ? (
+            <AnswerMessage answer={state}>{tErrors(state.error, state.errorValues)}</AnswerMessage>
+          ) : null}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <SubmitButton className="w-full sm:w-auto">
               {t("save")}
@@ -482,8 +533,10 @@ function EntityRow({
           {record.active ? t("active") : t("inactive")}
         </Badge>
       }
+      actionsSize={wide ? "wide" : undefined}
       actions={
         <>
+          {move ? <MoveButtons id={record.id} name={record.cells[0]} {...move} /> : null}
           <Button
             type="button"
             variant="outline"
@@ -523,7 +576,7 @@ function EntityRow({
       }
       notice={
         toggleState.error ? (
-          <FormMessage>{tErrors(toggleState.error, toggleState.errorValues)}</FormMessage>
+          <AnswerMessage answer={toggleState}>{tErrors(toggleState.error, toggleState.errorValues)}</AnswerMessage>
         ) : null
       }
     />

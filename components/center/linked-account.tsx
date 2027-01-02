@@ -8,6 +8,7 @@ import { linkAccountAction, unlinkAccountAction } from "@/app/[locale]/(center)/
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { DetailRow, Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export function LinkedAccountPanel({
   return (
     <div className="flex flex-col gap-3">
       <DetailRow label={t("label")} value={hidden ? t("linkedOnly") : (shown ?? t("notLinked"))} ltr={Boolean(shown)} />
-      {unlinkState.error ? <FormMessage>{t(`errors.${unlinkState.error}`)}</FormMessage> : null}
+      {unlinkState.error ? <AnswerMessage answer={unlinkState}>{t(`errors.${unlinkState.error}`)}</AnswerMessage> : null}
       {canManage ? (
         account.linked ? (
           <ConfirmAction
@@ -133,7 +134,7 @@ function LinkAccountForm({
       <input type="hidden" name="relation" value={relation} />
       <input type="hidden" name="recordId" value={recordId} />
       <input type="hidden" name="intent" value={confirmed ? "link" : "find"} />
-      {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
       {confirmed ? (
         <>
           <input type="hidden" name="account" value={confirmed.value} />

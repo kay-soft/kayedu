@@ -360,7 +360,7 @@ test("@write a published exam with an attempt: no question controls, an earlier 
     const extend = page.getByRole("button", { name: msg("TeacherAssessments.extend.label"), exact: true });
     await pickDate(page, appLocale, msg("TeacherAssessments.extend.date"), dayFromToday(1));
     await extend.click();
-    await expect(page.getByText(msg("TeacherAssessments.errors.notLater"), { exact: true })).toBeVisible();
+    await expect(page.getByText(msg("TeacherAssessments.errors.notLater"), { exact: true }).first()).toBeVisible();
     expect((await stored()).windowEnd?.getTime(), "an earlier end changes nothing").toBe(closesAt.getTime());
 
     // A later end saves.

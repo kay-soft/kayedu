@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
  * Z17 (D-Z17): the bar is placed in the page header, so a spacer beside it
  * would pad the *header*, not the page's end — the last row stayed under the
  * bar. Instead the bar carries `data-bottom-action-bar`, and `globals.css`
- * pads the end of the page (and lifts the toasts above the bar) below `md`
- * while one is on the page.
+ * pads the end of the page below `md` while one is on the page. The toasts
+ * stand above it (`data-bottom-bar`, UP1).
  *
  * Only for a page with **one** main action (Add student, Add class): a page of
  * several verbs keeps its `ActionBar`.
@@ -24,6 +24,7 @@ export function BottomActionBar({ children, className }: { children: ReactNode; 
       <div className="hidden md:contents">{children}</div>
       <div
         data-bottom-action-bar=""
+        data-bottom-bar=""
         className={cn(
           "fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-popover backdrop-blur md:hidden",
           "[&>*]:h-11 [&>*]:w-full",

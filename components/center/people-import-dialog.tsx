@@ -5,6 +5,7 @@ import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { SamePersonLine } from "@/components/center/same-person";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -107,7 +108,8 @@ function PeopleImportDialog({
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string } | null>(null);
+  const setError = (text: string | null) => setFailure(text === null ? null : { text });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [answers, setAnswers] = useState<Record<number, string>>({});
@@ -253,7 +255,7 @@ function PeopleImportDialog({
           />
         </Field>
 
-        {error ? <FormMessage>{error}</FormMessage> : null}
+        {failure ? <AnswerMessage answer={failure}>{failure.text}</AnswerMessage> : null}
 
         {preview ? (
           <div className="flex flex-col gap-4">

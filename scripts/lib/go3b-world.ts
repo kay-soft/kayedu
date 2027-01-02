@@ -22,7 +22,6 @@ import {
 import { createAttendance } from "../../lib/db/attendance.ts";
 import { childPurchases, childSessionPayments } from "../../lib/db/child-money.ts";
 import { linkParentsOfProfile } from "../../lib/db/family-auto-link.ts";
-import { confirmConsentAsParent, consentForChild } from "../../lib/db/guardian-consent.ts";
 import { acceptFamilyCode, activeChildLinks, familyForAccount, issueBranchCode, issueStudentInvitation, revokeFamilyLink } from "../../lib/db/parents.ts";
 import { ensureDefaultPaymentMethods, listActivePaymentMethods } from "../../lib/db/payment-methods.ts";
 import { recordPayment } from "../../lib/db/payments.ts";
@@ -53,7 +52,7 @@ const ZONE = "Africa/Cairo";
 
 /** Everything D-GO3B-4 names that is read place by place. */
 export const ITEMS = [
-  "schedule", "calendar", "classes", "attendance", "payments", "purchases", "assessments", "results", "performance", "consent", "family", "selector",
+  "schedule", "calendar", "classes", "attendance", "payments", "purchases", "assessments", "results", "performance", "family", "selector",
 ] as const;
 export type Item = (typeof ITEMS)[number];
 export type Seen = Record<Item, string[]>;
@@ -78,7 +77,7 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     }
   };
 
-  type PersonOptions = { login?: boolean; phone?: string | null; intent?: SignupIntent | null; first?: string; under15?: boolean };
+  type PersonOptions = { login?: boolean; phone?: string | null; intent?: SignupIntent | null; first?: string };
   /** A person: a login with a confirmed phone unless told otherwise. */
   const person = (name: string, options: PersonOptions = {}) => {
     seq += 1;
@@ -93,7 +92,6 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
         phone: options.phone ?? null,
         phoneConfirmedAt: login && options.phone ? new Date() : null,
         signupIntent: options.intent ?? null,
-        declaredUnder15: options.under15 ?? null,
       },
     });
   };
@@ -208,7 +206,6 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     if (!student || !started?.ok) throw new Error("fixture: attempt");
     await saveAnswer(prisma, student, started.attemptId, { questionId: question.id, optionId: right.id }, now);
     await submitAttempt(prisma, student, started.attemptId, now);
-    await prisma.studentProfile.update({ where: { id: record.id }, data: { guardianConsentNeeded: true } });
     return { examId: exam.id, sessionId: past.id, classGroupId: classGroup.id };
   };
 
@@ -250,7 +247,6 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
       mark("purchases", (await childPurchases(prisma, centerId, id, null)).length > 0);
       mark("assessments", assessments.length > 0);
       mark("results", assessments.some((item) => item.score !== null));
-      mark("consent", (await consentForChild(prisma, centerId, id))?.state === "missing");
     }
     // Performance adds the child's places up: the totals name how many of them it read.
     const students = await Promise.all(profiles.map((profile) => resolveChildAssessmentStudent(prisma, profile.centerId, profile.id, null)));
@@ -323,7 +319,6 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     prisma.$transaction((tx) => changeStudentPhone(tx, { centerId: at.id, studentProfileId: record.id, phone, choice, actorUserId: actor.id, perHour: 3 }), { timeout: 20_000 });
   /** KayEdu released this number a moment ago (GO2). */
   const release = (phone: string) => prisma.phoneRelease.create({ data: { phone, releasedBy: "gate", reason: "gate" } });
-  const consent = (parent: Person, studentProfileId: string) => confirmConsentAsParent(prisma, { parentUserId: parent.id, studentProfileId });
   const hasHub = (parent: Person) => directExperienceReads(prisma).hasLinkedChild(parent.id);
 
   const cleanup = async () => {
@@ -342,7 +337,7 @@ export async function familyWorld(prisma: PrismaClient, tag: string) {
     await prisma.rateLimitBucket.deleteMany({ where: { OR: [{ key: { contains: run } }, ...ids.map((id) => ({ key: { endsWith: id } }))] } });
   };
 
-  return { run, place, adopt, person, studentAt, staff, history, freePhone, visible, placesOf, seen, sees, accept, codeFrom, inviteFrom, letInBefore, saveParentPhone, remove, asked, myChild, notMine, thatsMe, changePhone, release, consent, hasHub, cleanup };
+  return { run, place, adopt, person, studentAt, staff, history, freePhone, visible, placesOf, seen, sees, accept, codeFrom, inviteFrom, letInBefore, saveParentPhone, remove, asked, myChild, notMine, thatsMe, changePhone, release, hasHub, cleanup };
 }
 
 export type FamilyWorld = Awaited<ReturnType<typeof familyWorld>>;

@@ -7,12 +7,11 @@ import type { Role } from "@prisma/client";
 import { signUpAction, type AuthFormState } from "@/app/[locale]/(auth)/actions";
 import { useAcceptedInvitation } from "@/app/[locale]/(auth)/invite/use-accepted-invitation";
 import { IntentCards, type SignupIntentValue } from "@/app/[locale]/(auth)/register/intent-cards";
-import { Under15Question, type Under15Answer } from "@/app/[locale]/(auth)/register/under-15-question";
 import { AcceptTermsBox } from "@/components/legal/accept-terms-box";
 import { Field } from "@/components/shared/field";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { CheckEmailNotice } from "@/components/shared/check-email-notice";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { NewPasswordField } from "@/components/shared/new-password-field";
 import { PasswordField } from "@/components/shared/password-field";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -68,8 +67,6 @@ function RegisterFormFields({
   useDraftSaved(state.status ? state : null);
   // AA3: kept across a language switch, like every other field here.
   const [intent, setIntent] = useDraftState<SignupIntentValue | null>("signupIntent", defaultIntent);
-  // GO1 (D-GO1-6): a student's own answer; nothing is picked for them.
-  const [under15, setUnder15] = useDraftState<Under15Answer | null>("under15", null);
   // Y1: validated on the client with the server's own schema, submitted through
   // startTransition — a refusal (either side) keeps every field as typed.
   const form = useKeptForm({
@@ -97,8 +94,6 @@ function RegisterFormFields({
       {next ? <input type="hidden" name="next" value={next} /> : null}
       {invite ? <input type="hidden" name="invite" value={invite.token} /> : null}
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-
       {invite ? (
         // The invitation is what they are joining as: no Student/Parent/Teacher choice.
         <p className="rounded-lg border border-border bg-surface-subtle p-3 text-sm font-medium">
@@ -111,11 +106,6 @@ function RegisterFormFields({
           error={fieldError("signupIntent")}
         />
       )}
-
-      {/* GO1 (D-GO1-6): one question, only for a student. No birth date. */}
-      {!invite && intent === "STUDENT" ? (
-        <Under15Question value={under15} onChange={setUnder15} error={fieldError("under15")} />
-      ) : null}
 
       {/* AA4 (T35): only a teacher is asked, and may leave it for later. */}
       {!invite && intent === "TEACHER" && subjects.length > 0 ? (
@@ -222,6 +212,7 @@ function RegisterFormFields({
 
       <TurnstileField siteKey={turnstileKey} action="sign_up" resetOn={state} />
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <SubmitButton className="w-full" pending={pending}>
         {t("register.submit")}
       </SubmitButton>

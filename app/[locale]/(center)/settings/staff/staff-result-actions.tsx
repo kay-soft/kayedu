@@ -11,7 +11,7 @@ import {
   revokeMembershipBranchAction,
 } from "@/app/[locale]/(center)/settings/staff/member-actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Select } from "@/components/ui/select";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -130,7 +130,7 @@ export function GrantBranchForm({
           {t("branchGrants.grant")}
         </SubmitButton>
       </div>
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </form>
   );
 }

@@ -772,7 +772,7 @@ async function main() {
   });
 
   // UI2 (D-UI2-2, approved old -> new): the phone link was "always on".
-  await assertSec("GO1", "agreeing to the Terms and the under-15 answer belong to the login, and nobody answers for another person", async () => {
+  await assertSec("GO1", "agreeing to the Terms belongs to the login, and nobody agrees for another person", async () => {
     const createdAt = new Date(Date.now() - 60_000);
     const signUp = async (email: string, created: Date, metadata: Record<string, unknown>) => {
       const id = randomUUID();
@@ -786,12 +786,12 @@ async function main() {
       createdUserIds.add(identity.user.id);
       return prisma.user.findUniqueOrThrow({ where: { id: identity.user.id } });
     };
-    const agreed = { terms_version: LEGAL.version, under_15: true };
+    const agreed = { terms_version: LEGAL.version };
     const fresh = await signUp(EMAIL("go1-fresh"), createdAt, agreed);
     const ahead = await signUp(EMAIL("go1-ahead"), new Date(Date.now() + 86_400_000), agreed);
     const made = await signUp(EMAIL("go1-made-up"), createdAt, { terms_version: "made-up" });
 
-    // A student a branch typed becomes the login's; Unlink and Link move the two answers with it.
+    // A student a branch typed becomes the login's; Unlink and Link move the agreement with it.
     const typed = await makeUser("go1-typed", { authId: null });
     await makeStudent(orgCenter.id, typed);
     const read1 = await signUp(EMAIL("go1-typed"), createdAt, agreed);
@@ -803,8 +803,8 @@ async function main() {
     const lookup = parseAccountLookup(EMAIL("go1-typed"));
     const relinked = lookup ? await linkAccountByHand(prisma, { ...scope, lookup }) : null;
     const back = await prisma.user.findUniqueOrThrow({ where: { id: typed.id } });
-    const holds = (user: { termsVersion: string | null; termsAcceptedAt: Date | null; declaredUnder15: boolean | null }) =>
-      user.termsVersion === LEGAL.version && user.termsAcceptedAt?.getTime() === createdAt.getTime() && user.declaredUnder15 === true;
+    const holds = (user: { termsVersion: string | null; termsAcceptedAt: Date | null }) =>
+      user.termsVersion === LEGAL.version && user.termsAcceptedAt?.getTime() === createdAt.getTime();
 
     // Agreeing later: only a person with a login, only their own row, and the first time stays.
     const noLogin = await makeUser("go1-no-login", { authId: null });
@@ -818,11 +818,11 @@ async function main() {
       .filter((key) => key !== "updatedAt" && JSON.stringify(fresh[key]) !== JSON.stringify(later[key]))
       .sort();
     return [
-      ["a new account keeps the version, the auth server's time and the answer", holds(fresh)],
+      ["a new account keeps the version and the auth server's time", holds(fresh)],
       ["a time that lies ahead is replaced by the server's own", ahead.termsAcceptedAt !== null && ahead.termsAcceptedAt <= new Date()],
       ["a version KayEdu never showed is not stored, and neither is a time", made.termsVersion === null && made.termsAcceptedAt === null],
       ["linked to the person a branch typed: both come with the login", read1.id === typed.id && holds(read1)],
-      ["Unlink: the branch's record has agreed to nothing; the login keeps its own", unlinked.ok && record.termsVersion === null && record.termsAcceptedAt === null && record.declaredUnder15 === null && account.id !== typed.id && holds(account)],
+      ["Unlink: the branch's record has agreed to nothing; the login keeps its own", unlinked.ok && record.termsVersion === null && record.termsAcceptedAt === null && account.id !== typed.id && holds(account)],
       ["Link to an account by hand: they come back with it", relinked?.ok === true && holds(back)],
       ["nobody agrees for a person without a login", !forNobody && (await prisma.user.findUniqueOrThrow({ where: { id: noLogin.id } })).termsVersion === null],
       ["agreeing again writes nobody else's account and keeps the first time", first && !second && others === 1 && later.termsAcceptedAt?.getFullYear() === 2030],
@@ -1238,9 +1238,6 @@ async function main() {
     const elsewhere = await makeStudent(siblingCenter.id, child);
     const invited = await issueStudentInvitation(prisma, { studentUserId: child.id, declaredParentFirstName: "A", declaredParentLastName: "B", declaredParentPhone: null });
     const byInvitation = await acceptFamilyCode(prisma, { acceptorUserId: classmate.id, code: invited.ok ? invited.code : "", ip: familyJoinIp(classmate.id) });
-    const young = await makeUser("under15-3");
-    await prisma.user.update({ where: { id: young.id }, data: { declaredUnder15: true } });
-    const byYoung = await acceptFamilyCode(prisma, { acceptorUserId: young.id, code, ip: familyJoinIp(young.id) });
     const byClassmate = await acceptFamilyCode(prisma, { acceptorUserId: classmate.id, code, ip: familyJoinIp(classmate.id) });
     const classmateReads = (await activeChildLinks(prisma, classmate.id)).flatMap((link) => link.studentUser.studentProfiles).map((record) => record.id);
     const row = issued.ok ? await prisma.familyInvitation.findUnique({ where: { id: issued.invitationId } }) : null;
@@ -1249,7 +1246,6 @@ async function main() {
       ["sign-up originates nothing from a phone", !/originateParentLinks|acceptFamilyCode|familyLink|parentLink\./.test(signUp)],
       ["a stranger whose phone is the parent phone has no link and reads no child", (await prisma.familyLink.count({ where: { parentUserId: stranger.id } })) === 0 && (await activeChildLinks(prisma, stranger.id)).length === 0],
       ["a classmate (a student account) cannot accept the child's own invitation", invited.ok && !byInvitation.ok && byInvitation.error === "studentAccount"],
-      ["an account marked under 15 can accept no code at all, a branch's included", !byYoung.ok && byYoung.error === "studentAccount"],
       ["a code the branch printed links a student account, to that branch alone", byClassmate.ok && classmateReads.join() === profile.id && classmateReads[0] !== elsewhere.id],
       ["the code is stored as its sha256 only", row !== null && row.codeHash === hashFamilyCode(code) && !JSON.stringify(row).includes(code)],
       ["the staff Verify stand-in is gone", !existsSync(join(ROOT, "app/[locale]/(center)/students/[id]/verify-parent-link-button.tsx"))],
@@ -2267,8 +2263,7 @@ async function main() {
         password,
         confirmPassword: password,
         locale: "en",
-        acceptTerms: "on", // GO1: the box and the under-15 answer are required at sign-up
-        under15: "no",
+        acceptTerms: "on", // GO1: the box is required at sign-up
       });
     const change = (newPassword: string) =>
       changePasswordSchema.safeParse({ currentPassword: "old", newPassword, confirmPassword: newPassword, signOutOthers: "true", locale: "en" });

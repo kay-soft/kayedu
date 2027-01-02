@@ -90,7 +90,6 @@ import {
 import { readSource } from "./lib/source.ts";
 import { noStudentPhotoCases, peopleImportCases } from "./lib/aa9-cases.ts";
 import { personSearchCases, personSearchPureCases } from "./lib/aa14-search-cases.ts";
-import { staffConsentCases } from "./lib/go1-cases.ts";
 import { addedTogetherCases, importStudyCases, newStudentCases } from "./lib/bug3-cases.ts";
 
 const prisma = await gatePrisma();
@@ -2048,9 +2047,6 @@ async function main() {
   // AA9 (T3, T7): Import from Excel, and no student photo anywhere.
   noStudentPhotoCases(check);
   await peopleImportCases(prisma, check);
-
-  // GO1 (D-GO1-7): guardian consent on a branch's own record.
-  await staffConsentCases(prisma, check);
 }
 
 main()

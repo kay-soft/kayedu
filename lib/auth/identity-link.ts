@@ -78,9 +78,8 @@ const metadataSchema = z.object({
   // against the catalog before it is stored, and dropped when it is not on offer.
   default_subject: z.string().trim().max(64).optional().catch(undefined),
   // GO1 (D-GO1-4): the version agreed to at sign-up — kept only when it is one
-  // this app showed (lib/legal.ts) — and a student's "Are you under 15?".
+  // this app showed (lib/legal.ts).
   terms_version: z.string().max(40).optional().catch(undefined),
-  under_15: z.boolean().optional().catch(undefined),
 });
 
 export function profileFromMetadata(identity: AuthIdentity): {
@@ -96,8 +95,6 @@ export function profileFromMetadata(identity: AuthIdentity): {
   defaultSubjectId: string | null;
   /** GO1: a version this app really showed, or null. */
   termsVersion: string | null;
-  /** GO1: only with the STUDENT intent; null = not asked. */
-  declaredUnder15: boolean | null;
 } {
   const parsed = metadataSchema.safeParse(identity.user_metadata ?? {});
   const meta = parsed.success ? parsed.data : {};
@@ -111,7 +108,6 @@ export function profileFromMetadata(identity: AuthIdentity): {
     phone: normalizePhone(meta.phone),
     defaultSubjectId: (signupIntent === "TEACHER" && meta.default_subject) || null,
     termsVersion: knownTermsVersion(meta.terms_version),
-    declaredUnder15: signupIntent === "STUDENT" ? (meta.under_15 ?? null) : null,
   };
   const first = meta.first_name ?? "";
   const last = meta.last_name ?? "";
@@ -223,7 +219,6 @@ export async function resolveAppIdentity(
           locale: profile.locale,
           signupIntent: profile.signupIntent,
           terms,
-          declaredUnder15: profile.declaredUnder15,
         }, target, new Date(), env);
         if (linked) {
           const person =
@@ -261,7 +256,6 @@ export async function resolveAppIdentity(
           defaultSubjectId: subject?.id ?? null,
           termsVersion: terms?.version ?? null,
           termsAcceptedAt: terms?.at ?? null,
-          declaredUnder15: profile.declaredUnder15,
         },
       });
       // AA9 (T8, D-AA9): every unlinked child whose parent phone is this

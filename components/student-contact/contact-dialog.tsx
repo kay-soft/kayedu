@@ -9,6 +9,7 @@ import { PrivateContactNote } from "@/components/center/private-student";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { AnchorButton, LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
@@ -314,7 +315,7 @@ function MarkForm({
           ))}
         </div>
       </fieldset>
-      {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{t(`errors.${state.error}`)}</AnswerMessage> : null}
     </form>
   );
 }

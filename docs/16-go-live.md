@@ -87,7 +87,7 @@ No step below is known to be finished except 0b. None of the rest is programming
 
 ## D. Permission to hold real people's data
 
-- [ ] **12. Final legal pages.** Who: **the lawyer** answers `docs/13-legal-review.md`; **Kamal** gives the company's five facts; **Kayyali** publishes (`docs/13` §8).
+- [ ] **12. Final legal pages.** Who: **the lawyer** answers `docs/13-legal-review.md`; **Kamal** gives the company's five facts; **Kayyali** publishes (`docs/13` §8). *The question about students under 15 is open, and KayEdu has no tool for it now: it asks no age and records no consent (UP1). The old one is in git just before UP1's commit; if the lawyer needs it, it comes back before this step is ticked.*
   - Questions **2** (licences) and **4** (data outside Egypt) decide whether a real center may start at all.
   - Two are new since GO4: **1b** (a teacher's private students at a center) and **7b** (people written down by name only). Until they are answered, do not switch on **Bring my own students** for any teacher (it is off by default), and ask the desk not to use **Fast attendance** for children.
   - Question **10b**: the contact address is a Gmail one (`CONTACT_EMAIL` in `lib/legal.ts`). Change it to one on your own domain.
@@ -153,7 +153,7 @@ Built and tested on a local database. Nothing here needs more code.
 
 | Ready | Waits for |
 | --- | --- |
-| Terms, Privacy and a guardian's consent (GO1) | Step 12 |
+| Terms and Privacy (GO1; the guardian's consent is gone since UP1) | Step 12 |
 | Phone codes, password reset, the robot check (GO2) | Steps 9 and 10 |
 | "Is this you?" and "Is this your child?" (GO3, GO3B) | Step 10 |
 | Error reports, without personal data (GO4) | Step 11 |

@@ -13,6 +13,7 @@ import {
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { NewPasswordField } from "@/components/shared/new-password-field";
@@ -89,7 +90,6 @@ function AccountProfileFormFields({
         <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
           <DraftNote />
           <input type="hidden" name="locale" value={locale} />
-          {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
           <NamePairFields
             idPrefix="account"
@@ -151,6 +151,7 @@ function AccountProfileFormFields({
           </Field>
           </FieldGrid>
 
+          {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
           <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("saving")}>
             {t("save")}
           </SubmitButton>
@@ -191,7 +192,7 @@ function AccountEmailFormFields({
   useDraftSaved(state.status ? state : null);
   const form = useKeptForm({ schema: changeEmailSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   useActionFeedback(state, {
-    success: (status) => (status === "emailChanged" ? t("changed") : null),
+    success: (status) => (status === "emailChanged" ? t("changed") : status === "emailChangeRequested" ? t("requested") : null),
   });
 
   return (
@@ -220,10 +221,6 @@ function AccountEmailFormFields({
           <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
             <DraftNote />
             <input type="hidden" name="locale" value={locale} />
-            {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
-            {state.status === "emailChangeRequested" ? (
-              <FormMessage tone="success">{t("requested")}</FormMessage>
-            ) : null}
 
             <Field id="account-newEmail" label={t("newEmail")} error={errorText(form.error("newEmail"))}>
               <Input
@@ -253,6 +250,7 @@ function AccountEmailFormFields({
               />
             </Field>
 
+            {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
             <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("submitting")}>
               {t("submit")}
             </SubmitButton>
@@ -299,7 +297,6 @@ export function AccountPasswordForm() {
         <form ref={formRef} onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="signOutOthers" value={signOutOthers ? "true" : "false"} />
-          {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
           <Field
             id="account-currentPassword"
@@ -355,6 +352,7 @@ export function AccountPasswordForm() {
             </span>
           </label>
 
+          {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
           <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("submitting")}>
             {t("submit")}
           </SubmitButton>

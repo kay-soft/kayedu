@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { confirmPromotionAction } from "@/app/[locale]/(center)/students/actions";
 import { DialogShell } from "@/components/shared/dialog-shell";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { PROMOTION_UNDO_DAYS } from "@/lib/promotion";
 import { matchesPerson } from "@/lib/search";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type PreviewStudent = {
   id: string;
@@ -63,6 +64,10 @@ export function PromotionPreview({
   const tErrors = useTranslations("People.errors");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(confirmPromotionAction, IDLE_PEOPLE_STATE);
+  useActionFeedback(state, {
+    success: (_status, answer) =>
+      t("done", { count: answer.count ?? 0, days: PROMOTION_UNDO_DAYS }) + (answer.skipped ? ` ${t("doneSkipped", { skipped: answer.skipped })}` : ""),
+  });
   // The action state the dialog was opened on: a finished confirm (success or
   // refusal) produces a new state, which closes the dialog by itself; its
   // message shows above the list.
@@ -96,13 +101,7 @@ export function PromotionPreview({
   return (
     <div className="flex flex-col gap-4">
 
-      {state.error ? <FormMessage>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("generic")}</FormMessage> : null}
-      {state.status === "saved" ? (
-        <FormMessage tone="success">
-          {t("done", { count: state.count ?? 0, days: PROMOTION_UNDO_DAYS })}
-          {state.skipped ? ` ${t("doneSkipped", { skipped: state.skipped })}` : ""}
-        </FormMessage>
-      ) : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("generic")}</AnswerMessage> : null}
 
       {students.length === 0 ? (
         <FormMessage tone="info">{t("noStudents", { from: fromLabel })}</FormMessage>

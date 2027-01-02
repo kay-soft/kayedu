@@ -47,8 +47,7 @@ export async function signUp(
   await page.getByLabel(t(locale, "Auth.fields.email"), { exact: true }).fill(person.email);
   await page.getByLabel(t(locale, "Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
   await page.getByLabel(t(locale, "Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
-  // GO1: a student answers "Are you under 15?", and everybody ticks the Terms box.
-  if (intent === "STUDENT") await page.locator('input[name="under15"][value="no"]').check();
+  // GO1: everybody ticks the Terms box.
   await acceptTerms(page, locale);
   await page.getByRole("button", { name: t(locale, "Auth.register.submit"), exact: true }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/register"), { timeout: 120_000 });

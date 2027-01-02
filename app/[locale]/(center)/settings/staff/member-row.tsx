@@ -21,7 +21,7 @@ import {
 } from "@/components/settings/settings-list";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SignatureControls } from "@/components/shared/signature-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ import { notify } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 
 // Centre staff only (R9) — a teacher never appears on this screen.
 const ROLE_OPTIONS: Role[] = ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT"];
@@ -110,7 +111,8 @@ export function MemberRow({
 
   const roleLocked = member.isSelf || !member.canChangeRole;
   const activeLocked = member.isSelf || !member.canToggleActive;
-  const error = roleState.error ?? activeState.error;
+  const answer = newestAnswer(roleState, activeState);
+  const error = answer.error;
 
   const roleCell = roleLocked ? (
     <Badge variant="neutral" className="self-start">
@@ -229,7 +231,7 @@ export function MemberRow({
       // does not fit beside the role's select at 1280px.
       notice={
         <div className="flex flex-col gap-2">
-          {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+          {error ? <AnswerMessage answer={answer}>{tErrors(error)}</AnswerMessage> : null}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-xs text-text-secondary">
               {member.signature.has

@@ -14,7 +14,7 @@ import {
 import type { TermOption } from "@/components/center/class-period-fields";
 import type { RoomOption } from "@/components/center/room-set-picker";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,7 +22,7 @@ import type { SystemDefaults } from "@/lib/catalog";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import type { RoomLinkPair } from "@/lib/rooms";
 import { IDLE_APPROVALS_STATE } from "@/lib/validation/approvals";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /** What both approve dialogs share — read once by the page, passed to every card. */
 export type ApproveDialogData = {
@@ -109,6 +109,8 @@ export function DeclineRequest({ id, member, onDeclined }: { id: string; member:
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useGuardedActionState(declineTeacherRequestAction, IDLE_APPROVALS_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("requestDeclined") });
 
   // The card shows the outcome until the page refreshes.
   useEffect(() => {
@@ -142,7 +144,7 @@ export function DeclineRequest({ id, member, onDeclined }: { id: string; member:
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="id" value={id} />
         <div className="flex flex-col gap-3">
-          {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+          {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
           {member ? null : (
             <label
               htmlFor={`decline-block-${id}`}

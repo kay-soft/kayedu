@@ -7,9 +7,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { correctPaymentMethodAction } from "@/app/[locale]/(center)/method-correction-actions";
 import { PaidWithFields } from "@/components/center/paid-with-fields";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
 import { MethodCorrections } from "@/components/shared/method-corrections";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { PaidWithText } from "@/components/shared/paid-with-text";
@@ -123,7 +123,7 @@ function CorrectionFields({
   const reasonError = fresh ? state.fieldErrors?.reason : undefined;
   return (
     <div className="flex flex-col gap-4">
-      {fresh && error ? <FormMessage>{error}</FormMessage> : null}
+      {fresh && error ? <AnswerMessage answer={state}>{error}</AnswerMessage> : null}
       <p className="text-sm text-text-secondary" data-method-now>
         {t.rich("now", { method: () => <span className="font-medium text-text-primary"><PaidWithText parts={now} /></span> })}
       </p>

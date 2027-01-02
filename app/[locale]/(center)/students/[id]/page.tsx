@@ -5,7 +5,6 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { IdCardPanel } from "@/app/[locale]/(center)/students/[id]/id-card-panel";
 import { AccountGradeMismatch } from "@/app/[locale]/(center)/students/[id]/account-grade-mismatch";
 import { ContactHistoryCard } from "@/app/[locale]/(center)/students/[id]/contact-history-card";
-import { GuardianConsentCard } from "@/app/[locale]/(center)/students/[id]/guardian-consent-card";
 import { NewNumberCard } from "@/app/[locale]/(center)/students/[id]/new-number-card";
 import { StudentProfileForm } from "@/app/[locale]/(center)/students/[id]/student-profile-form";
 import {
@@ -46,8 +45,7 @@ import { studentCardSvg } from "@/lib/db/id-cards";
 import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "@/lib/db/parents";
 import { autoLinkBlockedByCap } from "@/lib/db/family-auto-link";
 import { actorNames } from "@/lib/db/payments";
-import { byUnnamedParent, privateStudentOf, sameNameAmong } from "@/lib/db/private-label";
-import { guardianConsentNeeded, guardianConsentState } from "@/lib/guardian-consent";
+import { privateStudentOf, sameNameAmong } from "@/lib/db/private-label";
 import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
 import { waitingNewNumber } from "@/lib/db/student-phone";
@@ -207,15 +205,8 @@ export default async function StudentDetailPage({
     accountDiffers && !offeredAccountGrade && accountGradeId ? await catalogGradeById(prisma, accountGradeId) : null;
   const accountGradeLabel = accountGradeName ?? (globalAccountGrade ? catalogLabel(locale, globalAccountGrade) : null);
 
-  // GO1: who recorded or confirmed the guardian's consent — this branch's own
-  // name for a staff member, the account's name for a parent. ADD3: and who made each contact.
-  const people = await actorNames(prisma, ctx.center.id, [
-    ...new Set([...(student.guardianConsentByUserId ? [student.guardianConsentByUserId] : []), ...(contacts ?? []).map((row) => row.contactedBy)]),
-  ]);
-  // ADD6 (D-ADD6-3), ADD7 (D-ADD7-16): a parent the branch does not know by name is not named here either.
-  const consent = student.guardianConsentByUserId && student.guardianConsentAt ? { id: student.id, actorUserId: student.guardianConsentByUserId, studentProfileId: student.id, at: student.guardianConsentAt } : null;
-  const consentUnnamed = consent !== null && (await byUnnamedParent(prisma, ctx.center.id, [consent])).size > 0;
-  const consentBy = consent && !consentUnnamed ? people.get(consent.actorUserId) : undefined;
+  // ADD3: who made each contact, by this branch's own name.
+  const people = await actorNames(prisma, ctx.center.id, [...new Set((contacts ?? []).map((row) => row.contactedBy))]);
 
   const personName = localDisplayName(student, student.user, locale);
   const gradeLabel = gradeOptions.find((option) => option.value === student.gradeId)?.label ?? null;
@@ -499,26 +490,6 @@ export default async function StudentDetailPage({
                 timeZone={centreTimeZone(ctx.settings)}
               />
             ) : null}
-
-            {/* GO1 (D-GO1-7): recorded only — nothing on this page waits for it. */}
-            <DetailCard title={t("consent.title")} description={t("consent.description")}>
-              <GuardianConsentCard
-                studentProfileId={student.id}
-                state={guardianConsentState(student)}
-                needed={guardianConsentNeeded(student)}
-                declaredUnder15={student.user.declaredUnder15}
-                received={
-                  student.guardianConsentMethod && student.guardianConsentAt
-                    ? {
-                        method: student.guardianConsentMethod,
-                        date: formatDate(student.guardianConsentAt, locale),
-                        by: consentBy ? displayName(consentBy, locale) : null,
-                      }
-                    : null
-                }
-                readOnly={ctx.support !== null}
-              />
-            </DetailCard>
 
             {/* Z13 (D-Z13 decision 4): the login this record belongs to, with
                 Unlink / Link to an account (student.manage, the page's own). */}

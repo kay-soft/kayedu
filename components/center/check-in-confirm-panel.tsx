@@ -20,8 +20,8 @@ import {
 import { PlaceRefusal } from "@/components/center/place-refusal";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { EntryQuestionStep } from "@/components/shared/entry-question-step";
-import { FormMessage } from "@/components/shared/form-message";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -101,7 +101,6 @@ export function CheckInConfirmPanel({
   priceLabel,
   paymentMethods,
   recordPayment = true,
-  defaultMethodId,
   variant = "inline",
   joinChoice = "hidden",
   mode = "checkIn",
@@ -124,7 +123,6 @@ export function CheckInConfirmPanel({
   priceLabel: string | null;
   paymentMethods: PaymentMethodOption[];
   recordPayment?: boolean;
-  defaultMethodId?: string | null;
   variant?: "inline" | "sheet";
   /** Y8 — whether "Enrol in the class" is offered (hidden: enrolled, or a one-time session). */
   joinChoice?: JoinChoice;
@@ -140,8 +138,8 @@ export function CheckInConfirmPanel({
   backdated?: boolean;
   /** D-BUG3-13 — the student was registered on the way here: a refusal says so first. */
   justRegistered?: boolean;
-  /** The write succeeded. `methodId` is what was chosen ("" when none), for "last used". */
-  onSaved: (result: SessionActionState, methodId: string) => void;
+  /** The write succeeded. */
+  onSaved: (result: SessionActionState) => void;
   onCancel: () => void;
   controlRef?: React.Ref<CheckInConfirmHandle>;
 }) {
@@ -197,7 +195,6 @@ export function CheckInConfirmPanel({
     if (decision) formData.set("gradeDecision", decision);
     if (decision === "move") formData.set("moveClassIds", moveIds.current.join(","));
     if (entryAnswer) formData.set("entryAnswer", entryAnswer);
-    const methodId = String(formData.get("paymentMethodId") ?? "");
 
     startTransition(async () => {
       try {
@@ -239,7 +236,7 @@ export function CheckInConfirmPanel({
           return;
         }
         setError(null);
-        onSaved(result, methodId);
+        onSaved(result);
         askNumber(result);
       } catch {
         setWarning(null);
@@ -352,7 +349,7 @@ export function CheckInConfirmPanel({
               {recordPayment ? (
                 <>
                   <span className="text-xs font-medium text-text-secondary">{t("methodLabel")}</span>
-                  <PaymentMethodSelector methods={paymentMethods} defaultMethodId={defaultMethodId} />
+                  <PaymentMethodSelector methods={paymentMethods} />
                   {discount && priceLabel ? (
                     <PaymentDiscountControl
                       setup={discount}
@@ -393,9 +390,9 @@ export function CheckInConfirmPanel({
           {gradeChanged ? <GradeChangedNote changed={gradeChanged} /> : null}
 
           {error?.key === "failed" ? (
-            <FormMessage>{t("sessionMode.failed")}</FormMessage>
+            <AnswerMessage answer={error}>{t("sessionMode.failed")}</AnswerMessage>
           ) : error ? (
-            <PlaceRefusal registered={error.notPlaced === true} place="session">
+            <PlaceRefusal answer={error} registered={error.notPlaced === true} place="session">
               {error.key === "sessionFull" && error.date ? tErrors("sessionFullOn", { date: error.date }) : tErrors(error.key)}
             </PlaceRefusal>
           ) : null}

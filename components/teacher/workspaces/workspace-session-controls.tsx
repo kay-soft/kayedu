@@ -12,6 +12,7 @@ import {
   rescheduleWorkspaceSessionAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SlotConflictNotice } from "@/components/shared/slot-conflicts";
 import { OwnScheduleNotice } from "@/components/shared/own-schedule-notice";
 import { SlotQuestionField } from "@/components/shared/slot-question";
@@ -190,7 +191,7 @@ function NewSessionDialog({
       <input type="hidden" name="kind" value={kind} />
       <SlotQuestionField question={question} />
       <div className="flex flex-col gap-3">
-        {dialogBanner(answer.error) ? <FormMessage>{message(answer.error)}</FormMessage> : null}
+        {dialogBanner(answer.error) ? <AnswerMessage answer={answer}>{message(answer.error)}</AnswerMessage> : null}
         <FieldGrid>
         {defaultClassId ? (
           <input type="hidden" name="classId" value={defaultClassId} />
@@ -384,7 +385,7 @@ function RescheduleDialog({
             onFollow={() => onOpenChange(false)}
           />
         ) : dialogBanner(answer.error) ? (
-          <FormMessage>{message(answer.error)}</FormMessage>
+          <AnswerMessage answer={answer}>{message(answer.error)}</AnswerMessage>
         ) : null}
         <Field id={`ws-reschedule-date-${sessionId}`} label={t("date")} error={message(errors.date)}>
           <DatePicker id={`ws-reschedule-date-${sessionId}`} name="date" defaultValue={defaults.date} todayIso={todayIso} onValueChange={setDate} required />
@@ -531,6 +532,7 @@ function WorkspaceHoursDialog({
         </>
       }
       errorText={(key) => message(key)}
+      answer={answer}
       error={answer.error === OWN_OVERLAP_ERROR ? undefined : answer.error}
       fieldErrors={answer.fieldErrors}
       conflictsBlocked={conflicts.blocked || own.blocked}

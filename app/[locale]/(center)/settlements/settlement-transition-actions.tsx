@@ -11,10 +11,11 @@ import {
 } from "@/app/[locale]/(center)/settlements/actions";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import { PayoutConfirm } from "@/components/center/payout-confirm";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { IDLE_SETTLEMENT_STATE } from "@/lib/validation/settlements";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 
 /**
  * DRAFT → APPROVED → PAID, one button at a time (spec §5 "Teacher
@@ -48,8 +49,12 @@ export function SettlementTransitionActions({
     approveSettlementAction,
     IDLE_SETTLEMENT_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(approveState, { success: () => tToast("settlementApproved") });
   const [payState, payAction] = useGuardedActionState(paySettlementAction, IDLE_SETTLEMENT_STATE);
+  useActionFeedback(payState, { success: () => tToast("settlementPaid") });
   const [cancelState, cancelAction] = useGuardedActionState(cancelSettlementAction, IDLE_SETTLEMENT_STATE);
+  useActionFeedback(cancelState, { success: () => tToast("settlementCancelled") });
 
   const effectiveStatus =
     cancelState.status === "cancelled"
@@ -59,11 +64,12 @@ export function SettlementTransitionActions({
         : approveState.status === "approved"
           ? "APPROVED"
           : status;
-  const error = approveState.error ?? payState.error ?? cancelState.error;
+  const answer = newestAnswer(approveState, payState, cancelState);
+  const error = answer.error;
 
   return (
     <div className="flex flex-col items-stretch gap-2 sm:items-end">
-      {error ? <FormMessage className="text-xs">{tErrors(error)}</FormMessage> : null}
+      {error ? <AnswerMessage answer={answer} className="text-xs">{tErrors(error)}</AnswerMessage> : null}
       {ownBlocked && (effectiveStatus === "DRAFT" || effectiveStatus === "APPROVED") ? (
         <p className="flex items-start gap-1.5 text-xs text-text-secondary">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />

@@ -12,6 +12,7 @@ import {
 import type { SelectOption } from "@/components/center/class-fields";
 import { ClassPeriodFields, type ClassPeriodValue, type TermOption } from "@/components/center/class-period-fields";
 import { ToggleRow } from "@/components/settings/toggle-row";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogLauncher, DialogShell, FormSection } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -264,7 +265,7 @@ function CopyToTermContent({
       }
     >
       <div className="flex flex-col gap-3">
-        {error ? <FormMessage>{reason(error)}</FormMessage> : null}
+        {error ? <AnswerMessage answer={failure}>{reason(error)}</AnswerMessage> : null}
 
         {/* Hidden, not unmounted, after the first step: Back finds it as it was. */}
         <div className={step === "choose" ? "flex flex-col gap-3" : "hidden"}>

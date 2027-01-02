@@ -10,6 +10,7 @@ import { ProofFields, useProofSubmit } from "@/app/[locale]/(admin)/admin/billin
 import { searchUsersTypeAheadAction } from "@/app/[locale]/(admin)/admin/users/actions";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Ltr } from "@/components/shared/ltr";
@@ -336,7 +337,7 @@ export function GiveSubscription({
             ))}
           </dl>
           {kind === "center" && paying === "unpaid" ? <p className="text-sm text-warning-fg">{t("waiting")}</p> : null}
-          {state.error ? <FormMessage>{said(state.error)}</FormMessage> : null}
+          {state.error ? <AnswerMessage answer={state}>{said(state.error)}</AnswerMessage> : null}
           <Button type="submit" form="give-form" className="h-11 w-full" disabled={!payer || pending || preparing || state.status === "given"}>
             {pending || preparing ? <Spinner /> : null}
             {t("submit")}

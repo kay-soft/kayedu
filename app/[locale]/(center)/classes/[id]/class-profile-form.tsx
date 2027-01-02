@@ -10,8 +10,8 @@ import {
   updateClassAction,
 } from "@/app/[locale]/(center)/classes/actions";
 import type { TermOption } from "@/components/center/class-period-fields";
-import { JoiningNotAllowed, JoiningReportNotice, useJoiningConfirmation } from "@/components/center/joining-change";
-import { SessionSyncNotice } from "@/components/center/session-sync-notice";
+import { JoiningNotAllowed, JoiningReportNotice, useJoiningConfirmation, useJoiningWords } from "@/components/center/joining-change";
+import { SessionSyncNotice, useSessionSyncWords } from "@/components/center/session-sync-notice";
 import {
   ClassFields,
   type ClassFieldsValues,
@@ -28,14 +28,14 @@ import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-p
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import type { SystemDefaults } from "@/lib/catalog";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import type { WeeklySlotRow } from "@/lib/scheduling";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useDraftState } from "@/lib/client/form-draft";
 
 /** The delete blockers, in the order the refusal lists them (R4). */
@@ -130,13 +130,24 @@ function EditClassDialogContent({
   const locale = useLocale();
 
   const [state, formAction, pending] = useGuardedActionState(updateClassAction, IDLE_CLASS_STATE);
+  const syncWords = useSessionSyncWords();
+  const joiningWords = useJoiningWords();
+  useActionFeedback(state, {
+    success: (_status, answer) => [syncWords(answer.sessions) ?? tCommon("saved"), joiningWords(answer.joined)].filter(Boolean).join(" "),
+  });
   // BUG2 (note 3): a joining option that answers waiting requests is asked about once, with their number.
   const joining = useJoiningConfirmation(state, formAction, pending);
   const [deleteState, deleteFormAction] = useGuardedActionState(deleteClassAction, IDLE_CLASS_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(deleteState, { redirected: () => tToast("classDeleted") });
   const [deactivateState, deactivateFormAction] = useGuardedActionState(
     setClassActiveAction,
     IDLE_CLASS_STATE,
   );
+  useActionFeedback(deactivateState, {
+    success: (_status, answer) => syncWords(answer.sessions) ?? tCommon("saved"),
+    error: (key) => tErrors(key),
+  });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // Only once the teacher, room set or period actually changes is there
@@ -238,7 +249,7 @@ function EditClassDialogContent({
 
       <div className="flex flex-col gap-3">
         {answer.error && !EXPLAINED_ERRORS.has(answer.error) ? (
-          <FormMessage>{tErrors(answer.error)}</FormMessage>
+          <AnswerMessage answer={answer}>{tErrors(answer.error)}</AnswerMessage>
         ) : null}
         <JoiningNotAllowed state={state} />
         {deleteState.error === "classInUse" && deleteState.blockers ? (
@@ -271,18 +282,12 @@ function EditClassDialogContent({
             ) : null}
           </div>
         ) : deleteState.error ? (
-          <FormMessage>{tErrors(deleteState.error)}</FormMessage>
+          <AnswerMessage answer={deleteState}>{tErrors(deleteState.error)}</AnswerMessage>
         ) : null}
         {deactivateState.status === "saved" ? (
           <SessionSyncNotice sessions={deactivateState.sessions} />
         ) : null}
-        {state.status === "saved" ? (
-          state.sessions ? (
-            <SessionSyncNotice sessions={state.sessions} />
-          ) : (
-            <FormMessage tone="success">{tCommon("saved")}</FormMessage>
-          )
-        ) : null}
+        {state.status === "saved" ? <SessionSyncNotice sessions={state.sessions} /> : null}
         <JoiningReportNotice report={state.joined} />
 
         <ClassFields

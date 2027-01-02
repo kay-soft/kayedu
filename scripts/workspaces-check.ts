@@ -2058,9 +2058,9 @@ async function workspaceMoney(fx: {
   );
   // BUG5 (28 Dec 2026, OLD -> NEW, the founder's): "the parent's schedule never
   // asks whether the place is a workspace" → "…asks it for the room alone". The
-  // three places below are the whole of that question; anywhere else — so
+  // places below (UP1: written over more lines, with the earlier days) are the whole of that question; anywhere else — so
   // anything about the payment — still fails, by either name.
-  const ROOM_ONLY = ["{ hideRoom: selected.workspace, onlyTeachers: selected.onlyTeachers }", "{ hideRoom, onlyTeachers }: { hideRoom: boolean; onlyTeachers: RecordPart }", "roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),"];
+  const ROOM_ONLY = ["hideRoom: selected.workspace,\n      onlyTeachers: selected.onlyTeachers,", "hideRoom,\n    onlyTeachers,", "}: { hideRoom: boolean; onlyTeachers: RecordPart;", "roomName: hideRoom ? null : (row.room?.name ?? row.classGroup?.room?.name ?? null),"];
   const moneyPart = ROOM_ONLY.reduce((text, part) => text.replace(part, ""), read("app/[locale]/(parent)/parent/page.tsx"));
   check(
     "AA14 (A2): …never another student's, and nothing of it at a branch or in another workspace (centerId-scoped)",

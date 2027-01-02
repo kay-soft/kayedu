@@ -1,6 +1,6 @@
 /**
  * The people of Bright Path the tour looks at: the parent and three children, who
- * is on Follow up and who was called, a guardian's consent, a new number, "Is
+ * is on Follow up and who was called, a new number, "Is
  * this you?", who left and who is blocked, the teachers' public pages and the
  * bell of each of them.
  */
@@ -8,7 +8,6 @@ import type { Prisma } from "@prisma/client";
 
 import { createAssistantInvite, redeemAssistantCode } from "../../../lib/db/assistants.ts";
 import { followUpRows } from "../../../lib/db/follow-up.ts";
-import { changeConsentAsStaff } from "../../../lib/db/guardian-consent.ts";
 import { createPerson } from "../../../lib/db/identity.ts";
 import { dedupeKeys } from "../../../lib/notifications/kinds.ts";
 import { notify } from "../../../lib/db/notify.ts";
@@ -129,19 +128,7 @@ async function followUp(demo: Demo): Promise<void> {
   }
 }
 
-// ── Consent, numbers, who left ──────────────────────────────────────────────
-
-async function consent(demo: Demo): Promise<void> {
-  const { prisma, maadi: centre } = demo;
-  if ((await prisma.studentProfile.count({ where: { centerId: centre.id, guardianConsentNeeded: true } })) > 0) return;
-  const young = centre.students.filter((student) => student.cohort === "EG9").slice(0, 12);
-  for (const [index, student] of young.entries()) {
-    const now = at(daysAgo(demo, 40 - index), "17:20");
-    must("consent needed", await changeConsentAsStaff(prisma, { centerId: centre.id, actorUserId: centre.receptionistId, studentProfileId: student.profileId, change: "needed" }, now));
-    // Seven signed the paper; five have still to bring it.
-    if (index < 7) must("consent received", await changeConsentAsStaff(prisma, { centerId: centre.id, actorUserId: centre.receptionistId, studentProfileId: student.profileId, change: "received" }, new Date(now.getTime() + 2 * DAY)));
-  }
-}
+// ── Numbers, who left ───────────────────────────────────────────────────────
 
 /** A second receptionist, invited yesterday: the link waits on Settings → Users & Roles. */
 async function invited(demo: Demo): Promise<void> {
@@ -272,9 +259,8 @@ async function roleNotices(demo: Demo): Promise<void> {
 }
 
 export async function seedStories(demo: Demo): Promise<void> {
-  demo.line("\n■ Bright Path — families, follow up, consent, numbers, assistants");
+  demo.line("\n■ Bright Path — families, follow up, numbers, assistants");
   await families(demo);
-  await consent(demo);
   await joining(demo);
   await leftAndBlocked(demo);
   await invited(demo);

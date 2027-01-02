@@ -8,7 +8,7 @@ import {
   unblockStudentAction,
 } from "@/app/[locale]/(center)/teachers/actions";
 import { BLOCK_SEARCH_INPUT_ID } from "@/components/center/search-input-ids";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { Link } from "@/lib/i18n/navigation";
@@ -16,6 +16,7 @@ import { ROUTES } from "@/lib/routes";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 import { useKeepPlace } from "@/lib/ui/keep-place";
 
 export type BlockedStudent = {
@@ -66,13 +67,14 @@ export function BlockList({
   useActionFeedback(blockState, { success: tToast("studentBlocked") });
   useActionFeedback(unblockState, { success: tToast("studentUnblocked") });
 
-  const error = blockState.error ?? unblockState.error;
+  const answer = newestAnswer(blockState, unblockState);
+  const error = answer.error;
   const blockedRef = useKeepPlace<HTMLUListElement>(blocked.length, BLOCK_SEARCH_INPUT_ID);
   const candidatesRef = useKeepPlace<HTMLUListElement>(candidates.length, BLOCK_SEARCH_INPUT_ID);
 
   return (
     <div className="flex flex-col gap-4">
-      {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+      {error ? <AnswerMessage answer={answer}>{tErrors(error)}</AnswerMessage> : null}
 
       {/* Candidates come from the URL search on the page — no client fetching.
           BUG3 (note 8): directly under the search, not under the whole list. */}

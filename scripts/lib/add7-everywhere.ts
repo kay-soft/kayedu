@@ -130,7 +130,6 @@ async function world(prisma: PrismaClient, w: FamilyWorld, study: StudyCatalog) 
   const theirs = await fullClass(prisma, s, { classGroupId: s.theirs.id, teacherId: s.colleague.id, title: "Physicsown", records });
   await ensureDefaultPaymentMethods(prisma, s.at.id);
   const [cash] = await listActivePaymentMethods(prisma, s.at.id);
-  await prisma.studentProfile.updateMany({ where: { id: { in: [salma.record.id, mona.record.id] } }, data: { guardianConsentNeeded: true } });
   // Money of every kind: a workbook of codes, an expense, the teacher paid, a refund today.
   const codes = await prisma.$transaction((tx) => createWorkbook(tx, { centerId: s.at.id, teacherId: s.teacher.id, actorUserId: s.owner.id, title: "Codes", price: 4_000, centerShareType: "FIXED", centerShareValue: 1_000, classGroupId: null, initialCopies: 0, kind: "CODE", now: new Date() }));
   const category = await prisma.expenseCategory.create({ data: scopedData(s.at.id, { name: "Rent" }) });
@@ -376,7 +375,6 @@ function meant(x: World, name: string, target: { id: string; userId: string }): 
     case "updateStudentAction": return { phone: null, email: null, firstName: only ? "Mona" : "Salma", lastName: "Private" };
     case "setStudentGradeAction": case "applyAccountGradeAction": return { gradeId: s.study.g1 };
     case "confirmPromotionAction": return { fromGradeId: s.study.g1, toGradeId: s.study.g2 };
-    case "changeGuardianConsentAction": return { change: "received" };
     case "revokeParentLinkAction": return { linkId: x.fathers.id };
     case "linkAccountAction": return { relation: "student", recordId: x.usual.id, intent: "find", account: x.known.email };
     case "unlinkAccountAction": return { relation: "student", recordId: target.id };

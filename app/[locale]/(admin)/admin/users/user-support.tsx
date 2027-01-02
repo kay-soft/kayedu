@@ -19,7 +19,8 @@ import { ConfirmAction } from "@/components/shared/confirm-action";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { CopyLinkField } from "@/components/shared/copy-link-field";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
+import { FieldError } from "@/components/shared/form-message";
 import { StudyPicker } from "@/components/student/study-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -131,7 +132,7 @@ function ReasonDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="userId" value={userId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={reasonId}>{t("reason")}</Label>
           <Textarea
@@ -361,7 +362,7 @@ function EditUserDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="userId" value={userId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         {/* Z12 (D-Z12): the account's name in English and in Arabic, both required. */}
         <NamePairFields
           idPrefix="admin-user"
@@ -453,7 +454,7 @@ function UserGradeDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="userId" value={userId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         {state.blockers && state.blockers.length > 0 ? <GradeBlockers blockers={state.blockers} /> : null}
         {/* AA4: the same two lists the student's own Study details has. */}
         <StudyPicker

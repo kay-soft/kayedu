@@ -806,13 +806,13 @@
 
 **Done at GO4** (D-GO4-7, `02-architecture.md` §8). The number is kept so older references still resolve.
 
-## 84. A guardian's consent in a private workspace (GO1)
+## 84. A guardian's consent, if the lawyer asks for one (GO1, UP1)
 
-**What it is.** The Guardian consent card, the printed form, the filter and the parent's own confirmation, for a student in a teacher's PERSONAL workspace. Today only a branch has them; the draft Privacy Policy says the teacher asks for the consent on their own.
+**What it is.** A way to record that a family agreed, and perhaps a question about age at sign-up. GO1 built both for a branch (a card, a printed form, a filter, the parent's own confirmation) and UP1 deleted them. If the answer needs them, for a branch or for a private workspace, the code is in git just before UP1's commit, and the columns are still there (entry 102).
 
-**Why deferred.** GO1 asked for it on the branch's student page (D-GO1-10). A workspace has no students' list filter and its own student page, and what a teacher with no center must do is one of the lawyer's questions.
+**Why deferred.** The founder's decision (D-UP1-3): the Terms say that the center or the teacher has the family's agreement.
 
-**Depends on.** The lawyer's answer about under 15 and about who is responsible in a private workspace (`13-legal-review.md`, questions 1 and 5).
+**Depends on.** The lawyer's answers about under 15 and about who is responsible (`13-legal-review.md`, questions 1, 5 and 6).
 
 ## 85. Confirm a phone by writing to KayEdu first (GO2)
 
@@ -954,13 +954,9 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ---
 
-## 100. Buttons whose message may be lost with their row (FINAL)
+## 100. ~~Buttons whose message may be lost with their row (FINAL)~~ — done at UP1
 
-**What it is.** When a button takes its own row off the page, its message ("Removed", "Cancelled") can go with it. The work is saved; only the message is missing. FINAL proved this for Reschedule and Cancel of a private session and fixed them, with Delete beside them. These use the same older way (`useActionFeedback`) and were **read in the code only, not tried**: a student's Leave class, Cancel booking and Cancel request; a class's Remove and Block student; Staff's revoke an invitation or a branch; a teacher's revoke an invitation, remove an assistant and stop bringing students; an assistant's Leave; a family's Cancel invitation and Unlink; a student page's Cancel code and Remove parent; the approvals of a teacher's requests; Undo promotion; in a private class, remove a weekly time and remove a student.
-
-**Why deferred.** FINAL found it in its last hours. Changing some fifteen buttons on every side of the app would have needed most of the browser tests again. Nothing is lost or wrong in the data.
-
-**Depends on.** Nothing. Try each one; where the message is missing, use `useDepartingActionState` (`lib/ui/action-feedback.ts`, `docs/04` §14.2), and give its browser test a line that waits for the message.
+**Done at UP1** (D-UP1-1, `04-design-system.md` §14.2), for these and for every other button. The number is kept so older references still resolve.
 
 ---
 
@@ -988,6 +984,8 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 | `WorkbookCode`, its guard trigger, and `CLASS_WARN`, `CLASS_ONLY` of who can buy | AA8 (D-AA8-5) | The label of an old written-off code still reads it (`usedCodeWriteOffs`). Decide whether old sales keep their code |
 | `ExpenseCategory.name` | AA1 | Still written, with the English name |
 | `PlatformSetting.premiumMonthlyPrice` | BUG6 (D-BUG6-1) | Old audit rows describe it |
+| `CenterSettings.allowTeacherAssistants` | UP1 (D-UP1-2) | Every row is `true`. Old audit rows describe it, and one check sets it to prove that it changes nothing |
+| `User.declaredUnder15`; `StudentProfile.guardianConsentNeeded`, `guardianConsentMethod`, `guardianConsentAt`, `guardianConsentByUserId`, the CHECK `StudentProfile_guardianConsent_check` and the enum `GuardianConsentMethod` | UP1 (D-UP1-3) | **Not before the lawyer's answer** (`13-legal-review.md`, question 5). They hold what some students and branches answered |
 
 **Why deferred.** Every migration only adds, so that the version on Vercel keeps working on a database that is already ahead of it. A drop is the one step that breaks it.
 

@@ -6,9 +6,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { assistantDeleteAssessmentAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
 import { deleteAssessmentAction } from "@/app/[locale]/(teacher)/teacher/assessments/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { TEACHER_SURFACE, surfaceFields, type AssessmentSurface } from "@/lib/routes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_ASSESSMENT_STATE } from "@/lib/validation/assessments";
 
 /**
@@ -34,6 +34,8 @@ export function DeleteAssessment({
     surface.kind === "assistant" ? assistantDeleteAssessmentAction : deleteAssessmentAction,
     IDLE_ASSESSMENT_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("deleted"), redirected: () => tToast("deleted") });
 
   return (
     <div className="flex flex-col gap-2">
@@ -47,7 +49,7 @@ export function DeleteAssessment({
         action={action}
         fields={{ locale, centerId, assessmentId, ...surfaceFields(surface) }}
       />
-      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
     </div>
   );
 }

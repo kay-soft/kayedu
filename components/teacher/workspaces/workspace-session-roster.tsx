@@ -13,6 +13,7 @@ import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { EntryQuestionStep } from "@/components/shared/entry-question-step";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
@@ -25,7 +26,7 @@ import { Label } from "@/components/ui/label";
 import type { WorkspaceSessionRosterRow } from "@/lib/db/workspace-attendance";
 import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { IDLE_WORKSPACE_SESSION_STATE, type WorkspaceSessionActionState } from "@/lib/validation/workspace-sessions";
 import { displayName } from "@/lib/person-name";
@@ -197,6 +198,8 @@ function RosterRow({
   }, []);
   useMoneyRowLink(row.studentProfileId, rowRef, openMoneyForm);
   const [checkInState, checkInAction, checkInPending] = useGuardedActionState(actions.checkIn, IDLE_WORKSPACE_SESSION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(checkInState, { success: (status) => tToast(status === "notLetIn" ? "notLetIn" : "studentCheckedIn") });
   const [dismissed, setDismissed] = useState<object | null>(null);
   const entry = checkInState.entryWarning && dismissed !== checkInState ? checkInState.entryWarning : null;
   const [attendanceState, attendanceAction, attendancePending] = useGuardedActionState(
@@ -207,9 +210,13 @@ function RosterRow({
     },
     IDLE_WORKSPACE_SESSION_STATE,
   );
+  useActionFeedback(attendanceState, { success: () => tToast("attendanceSaved") });
   const [paymentState, paymentAction] = useGuardedActionState(actions.record, IDLE_WORKSPACE_SESSION_STATE);
+  useActionFeedback(paymentState, { success: () => tToast("paymentRecorded") });
   const [voidState, voidAction] = useGuardedActionState(actions.voidPayment, IDLE_WORKSPACE_SESSION_STATE);
+  useActionFeedback(voidState, { success: () => tToast("paymentVoided") });
   const [refundState, refundAction] = useGuardedActionState(actions.refundPayment, IDLE_WORKSPACE_SESSION_STATE);
+  useActionFeedback(refundState, { success: () => tToast("paymentRefunded") });
   // What this actor may do here (display only): check-in and corrections, and money.
   const attendanceLive = live && canCheckIn;
   const moneyLive = live && canPay;
@@ -282,7 +289,7 @@ function RosterRow({
       ) : null}
       {/* ADD5 (D-ADD5-8): said for as long as it is true, so a second person at the door reads it too. */}
       {row.notLetIn && !entry ? <NotLetInNote type={row.notLetIn} /> : null}
-      {checkInState.error && !checkInState.entryWarning ? <FormMessage>{tErrors(checkInState.error)}</FormMessage> : null}
+      {checkInState.error && !checkInState.entryWarning ? <AnswerMessage answer={checkInState}>{tErrors(checkInState.error)}</AnswerMessage> : null}
 
       {attendanceLive && checkedIn && row.status ? (
         <div className="flex flex-col gap-2">
@@ -300,7 +307,7 @@ function RosterRow({
             onIntercept={() => setAbsentOpen(true)}
           />
           {activePayment ? <p className="text-xs text-text-muted">{tRoster("paidAbsentNote")}</p> : null}
-          {attendanceState.error && !absentOpen ? <FormMessage>{tErrors(attendanceState.error)}</FormMessage> : null}
+          {attendanceState.error && !absentOpen ? <AnswerMessage answer={attendanceState}>{tErrors(attendanceState.error)}</AnswerMessage> : null}
         </div>
       ) : null}
 
@@ -331,7 +338,7 @@ function RosterRow({
               aria-invalid={attendanceState.fieldErrors?.reason ? true : undefined}
             />
             {attendanceState.fieldErrors?.reason ? <FormMessage>{tErrors(attendanceState.fieldErrors.reason)}</FormMessage> : null}
-            {attendanceState.error ? <FormMessage>{tErrors(attendanceState.error)}</FormMessage> : null}
+            {attendanceState.error ? <AnswerMessage answer={attendanceState}>{tErrors(attendanceState.error)}</AnswerMessage> : null}
           </div>
         </DialogShell>
       ) : null}
@@ -439,7 +446,7 @@ function RosterRow({
           <SubmitButton className="w-full sm:w-auto sm:self-start">{tRoster("recordPayment")}</SubmitButton>
         </form>
       ) : null}
-      {paymentState.error ? <FormMessage>{tErrors(paymentState.error)}</FormMessage> : null}
+      {paymentState.error ? <AnswerMessage answer={paymentState}>{tErrors(paymentState.error)}</AnswerMessage> : null}
       {paymentState.workbookError ? (
         <FormMessage>
           {tSessionErrors.has(paymentState.workbookError) ? tSessionErrors(paymentState.workbookError) : tErrors("generic")}
@@ -447,9 +454,9 @@ function RosterRow({
       ) : null}
       {paymentState.status === "paid" ? <PaidOutcome state={paymentState} text={workbookText} /> : null}
       {voidState.fieldErrors?.reason ? <FormMessage>{tErrors(voidState.fieldErrors.reason)}</FormMessage> : null}
-      {voidState.error ? <FormMessage>{tErrors(voidState.error)}</FormMessage> : null}
+      {voidState.error ? <AnswerMessage answer={voidState}>{tErrors(voidState.error)}</AnswerMessage> : null}
       {refundState.fieldErrors?.reason ? <FormMessage>{tErrors(refundState.fieldErrors.reason)}</FormMessage> : null}
-      {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}
+      {refundState.error ? <AnswerMessage answer={refundState}>{tErrors(refundState.error)}</AnswerMessage> : null}
     </li>
   );
 }
@@ -505,13 +512,15 @@ export function WorkspaceEndSessionButton({
     },
     IDLE_WORKSPACE_SESSION_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("sessionEnded") });
   return (
     <>
       <ActionBarButton variant="destructive" className="w-full sm:w-auto" onClick={() => setOpen(true)}>
         <Lock className="size-4" aria-hidden />
         {t("button")}
       </ActionBarButton>
-      {state.error && !open ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error && !open ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <DialogShell
         open={open}
         onOpenChange={setOpen}
@@ -532,7 +541,7 @@ export function WorkspaceEndSessionButton({
         ))}
         <div className="flex flex-col gap-3">
           <FormMessage tone="warning">{t("irreversible")}</FormMessage>
-          {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+          {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         </div>
       </DialogShell>
     </>

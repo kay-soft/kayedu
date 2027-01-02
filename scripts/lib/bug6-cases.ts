@@ -527,12 +527,6 @@ async function afterPremiumAssistantCases(prisma: PrismaClient, check: Check, w:
   check("BUG6: an assistant without Manage exams can do neither, and has no entry", reviewer === "forbidden,forbidden,false", reviewer);
   await prisma.assistantPermissionGrant.create({ data: { assistantId: link.id, permission: "assessments.manage" } });
 
-  const settings = await prisma.centerSettings.findUnique({ where: { centerId: teacher.centerId }, select: { allowTeacherAssistants: true } });
-  await prisma.centerSettings.upsert({ where: { centerId: teacher.centerId }, create: { centerId: teacher.centerId, allowTeacherAssistants: false }, update: { allowTeacherAssistants: false } });
-  const noAssistants = [await extend(), await remove(), await listed()].join();
-  check("BUG6: …nor one at a branch that allows no assistants", noAssistants === "forbidden,forbidden,false", noAssistants);
-  await prisma.centerSettings.update({ where: { centerId: teacher.centerId }, data: { allowTeacherAssistants: settings?.allowTeacherAssistants ?? true } });
-
   await prisma.teacherAssistant.update({ where: { id: link.id }, data: { revokedAt: new Date() } });
   const removed = [await extend(), await remove(), await listed()].join();
   check("BUG6: …nor one the teacher removed", removed === "forbidden,forbidden,false", removed);

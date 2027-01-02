@@ -24,7 +24,7 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/lib/routes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
 import { offeredValue, prefillFromQuery, type NewStudentPrefill, type NewStudentStudy } from "@/lib/new-student-prefill";
 import type { JoinAs } from "@/lib/validation/staff-add";
@@ -196,6 +196,8 @@ function NewAttendeeForm({
   const tAdded = useTranslations("Students.addedNotPlaced");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(addNewAttendeeAction, IDLE_SESSION_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: (status) => (status === "created" ? tToast("studentAddedToSession") : null) });
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
@@ -242,7 +244,7 @@ function NewAttendeeForm({
         <GradeWarningStep warning={warning} pending={pending} asSubmit takeFocus onCancel={() => setDismissedWarning(state)} />
       ) : null}
       {registered || (answer.error && !answer.gradeWarning) ? (
-        <PlaceRefusal registered={registered !== null} place="session">
+        <PlaceRefusal answer={answer} registered={registered !== null} place="session">
           {!answer.error
             ? null
             : answer.error === "sessionFull" && answer.errorDate

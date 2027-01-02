@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import {
   createPaymentMethodAction,
   deletePaymentMethodAction,
+  movePaymentMethodAction,
   togglePaymentMethodAction,
   updatePaymentMethodAction,
 } from "@/app/[locale]/(center)/settings/actions";
@@ -23,6 +24,9 @@ import { scoped } from "@/lib/db/scoped";
  * a change — the last active method, and a method payments already use
  * (deactivated instead of deleted) — are enforced server-side in
  * lib/db/payment-methods.ts and surface here as the row's own message.
+ *
+ * UP1 (D-UP1-4): the list has the branch's own order (Move up, Move down), and
+ * the first method is what every money form starts on.
  */
 export default async function PaymentMethodsPage() {
   const ctx = await getTenantContext("center");
@@ -54,6 +58,7 @@ export default async function PaymentMethodsPage() {
         updateAction={updatePaymentMethodAction}
         toggleAction={togglePaymentMethodAction}
         deleteAction={deletePaymentMethodAction}
+        moveAction={movePaymentMethodAction}
         addVia="dialog"
         labels={{
           addTitle: t("addTitle"),

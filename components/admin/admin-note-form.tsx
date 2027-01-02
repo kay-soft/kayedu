@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { IDLE_ADMIN_NOTE_STATE } from "@/app/[locale]/(admin)/admin/notes-action-state";
 import { addAdminNoteAction } from "@/app/[locale]/(admin)/admin/notes-actions";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Textarea } from "@/components/ui/textarea";
 import { ADMIN_NOTE_MAX } from "@/lib/announcements";
@@ -39,7 +39,6 @@ function AdminNoteFormFields({ subject, subjectId }: { subject: "organization" |
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="subject" value={subject} />
       <input type="hidden" name="subjectId" value={subjectId} />
-      {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
       <Field
         id={`admin-note-${subjectId}`}
         label={t("label")}
@@ -55,6 +54,7 @@ function AdminNoteFormFields({ subject, subjectId }: { subject: "organization" |
           onChange={(event) => setBody(event.currentTarget.value)}
         />
       </Field>
+      {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
       <div className="flex justify-end">
         <SubmitButton className="w-full sm:w-auto" disabled={body.trim().length === 0}>
           {t("add")}

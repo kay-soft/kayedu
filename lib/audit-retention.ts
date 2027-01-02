@@ -83,7 +83,7 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "family.",
   "student.block",
   "student.unblock",
-  // GO1 (D-GO1-7): a guardian's consent recorded, confirmed or taken back.
+  // GO1, until UP1 deleted it: nothing writes it now; the rows that exist are kept and read.
   "student.consent",
   // GO3 (D-GO3-7): whose record it is — "That's me", "Not me" and its undo
   // (written with no centre, so no branch's trail holds them), a phone changed

@@ -7,11 +7,11 @@ import {
   resendConfirmationAction,
   type AuthFormState,
 } from "@/app/[locale]/(auth)/actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /**
  * "Check your email" (SEC-2a): what sign-up and sign-in show when Supabase
@@ -28,6 +28,7 @@ export function CheckEmailNotice({ email }: { email: string }) {
     resendConfirmationAction,
     {},
   );
+  useActionFeedback(state, { success: () => t("resent") });
 
   return (
     <div className="flex flex-col gap-4">
@@ -42,10 +43,7 @@ export function CheckEmailNotice({ email }: { email: string }) {
         </div>
       </div>
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "resent" && !state.error ? (
-        <FormMessage tone="success">{t("resent")}</FormMessage>
-      ) : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
 
       <form action={formAction} className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input type="hidden" name="locale" value={locale} />

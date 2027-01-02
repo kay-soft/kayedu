@@ -43,6 +43,8 @@ import {
 } from "../lib/auth/auth-config.ts";
 import { contactLinkCases } from "./lib/bug6-cases.ts";
 import { accountTabRuleCases, homeScreenCases } from "./lib/bug9-cases.ts";
+import { smallChangeCases } from "./lib/up1-cases.ts";
+import { savedIsSeenCases } from "./lib/up1-feedback-cases.ts";
 import { signUpAgreementCases } from "./lib/go1-cases.ts";
 // ADD2 — the four switches of Family.
 import { topicSwitchCases } from "./lib/add2-cases.ts";
@@ -291,7 +293,7 @@ check(
 // ── Z13 (D-Z13): sign-up requires the account's phone ─────────────────────
 {
   const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
-  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en", acceptTerms: "on", under15: "no" };
+  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en", acceptTerms: "on" };
   const noPhone = signUpSchema.safeParse(base);
   const withPhone = signUpSchema.safeParse({ ...base, phone: "٠١٠١٢٣٤٥٦٧٨" });
   check(
@@ -682,6 +684,8 @@ contactLinkCases(check);
 accountTabRuleCases(check);
 homeScreenCases(check);
 topicSwitchCases(check);
+savedIsSeenCases(check);
+smallChangeCases(check);
 
 if (failures > 0) {
   console.error(`\n${failures} account check(s) failed.`);

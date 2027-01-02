@@ -147,7 +147,7 @@ test("@write workspace registration link: the teacher shares a class link; a stu
 
     // The link opened again says so, and offers nothing more.
     await studentPage.goto(`/${locale}/join/${token}`);
-    await expect(studentPage.getByText(msg("JoinLink.alreadyEnrolled"))).toBeVisible();
+    await expect(studentPage.getByText(msg("JoinLink.alreadyEnrolled")).first()).toBeVisible();
   } finally {
     await studentContext.close();
     await removeE2eUsers(db, e2eTag);

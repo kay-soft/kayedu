@@ -19,7 +19,7 @@ import { displayInitials, displayName } from "@/lib/person-name";
  * (`getAssistantScope`, re-resolved on every request); anything else is
  * not-found. **The nav is dynamic per permission** (W7b): Home, then each
  * working page only when `assistantCan` grants its key at one or more of the
- * teacher's branches that allow assistants — never a centre nav, never
+ * teacher's branches — never a centre nav, never
  * settlements, money or the teacher's account pages.
  * Once the teacher's premium has ended the shell opens for Exams & homework only,
  * and only for an assistant who may manage them (BUG6, D-BUG6-11).

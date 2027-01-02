@@ -11,6 +11,7 @@ import { TestCodeBox } from "@/components/auth/test-code-box";
 import { TurnstileField } from "@/components/auth/turnstile-field";
 import { DraftNote } from "@/components/shared/draft-note";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { NewPasswordField } from "@/components/shared/new-password-field";
@@ -21,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 import { formatPhone } from "@/lib/phone";
 import type { CodeWait } from "@/lib/phone-code/wait";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { IDLE_NEW_PASSWORD_STATE, IDLE_REQUEST_RESET_STATE, codeResetSchema, requestResetSchema } from "@/lib/validation/phone-code";
 
@@ -66,7 +67,6 @@ function ForgotPasswordFormFields({ way, turnstileKey, onAgain }: Props & { onAg
     <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       <Field id="contact" label={t(`contact.${way}`)} error={error ? tErrors(error) : undefined}>
         <Input
           id="contact"
@@ -83,6 +83,7 @@ function ForgotPasswordFormFields({ way, turnstileKey, onAgain }: Props & { onAg
       </Field>
       <CodeWaitText wait={state.wait} left={left} />
       <TurnstileField siteKey={turnstileKey} action="reset" resetOn={state} />
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <SubmitButton className="w-full" pending={pending}>
         {t("submit")}
       </SubmitButton>
@@ -103,6 +104,11 @@ function CodeStep({ phone, onScreen, wait, onAgain }: { phone: string; onScreen?
   const [code, setCode] = useState("");
   const left = useSecondsLeft(wait);
   const [state, formAction, pending] = useGuardedActionState(resetByCodeAction, IDLE_NEW_PASSWORD_STATE);
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, {
+    success: (status) => (status === "emailToo" ? tToast("passwordChanged") : null),
+    redirected: () => tToast("passwordChanged"),
+  });
   const form = useKeptForm({ schema: codeResetSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   const fieldError = (name: string) => {
     const key = form.error(name);
@@ -120,9 +126,9 @@ function CodeStep({ phone, onScreen, wait, onAgain }: { phone: string; onScreen?
       <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="phone" value={phone} />
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
         <PhoneCodeField id="reset-code" value={code} onChange={setCode} error={fieldError("code")} />
         <NewPasswordPair idPrefix="reset" error={fieldError} labels={{ password: t("newPassword"), confirm: tFields("confirmPassword") }} />
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <SubmitButton className="w-full" pending={pending}>
           {t("save")}
         </SubmitButton>

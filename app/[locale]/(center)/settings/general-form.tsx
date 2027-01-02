@@ -7,7 +7,8 @@ import { saveGeneralSettingsAction } from "@/app/[locale]/(center)/settings/acti
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { Field } from "@/components/shared/field";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
+import { FieldError } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import {
   Card,
@@ -25,7 +26,7 @@ import { TEACHER_CONFIRM_DAYS } from "@/lib/request-offers";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { ADDRESS_MAX, MAP_URL_MAX } from "@/lib/map-url";
 import { MAX_EDIT_DEADLINE_HOURS, MAX_LATE_THRESHOLD, MAX_TIMEOUT_DAYS, generalSettingsSchema } from "@/lib/validation/settings";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { MAX_CENTER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
 import { useClientValidation } from "@/lib/ui/client-validation";
 import { DraftNote } from "@/components/shared/draft-note";
@@ -64,6 +65,7 @@ function GeneralSettingsFormFields({
     saveGeneralSettingsAction,
     IDLE_ACTION_STATE,
   );
+  useActionFeedback(state, { success: () => tCommon("saved") });
   // The action's own schema, run before the round trip (docs/04 §14.2).
   const { clientErrors, check } = useClientValidation(generalSettingsSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
@@ -96,8 +98,6 @@ function GeneralSettingsFormFields({
     >
       <DraftNote />
       <input type="hidden" name="locale" value={locale} />
-
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
 
       <ErrorSummary fieldErrors={fieldErrors} />
 
@@ -364,18 +364,13 @@ function GeneralSettingsFormFields({
 
       </div>
 
-      {/* Y5 (D-Y05): "Allow teacher assistants" is a platform-admin setting now —
-          /admin/centers/[id] → Settings. This form never posts it. */}
-
       {/* The save bar stays at the foot of the screen on a long page and says
-          what happened where the press was (the success is also a toast). */}
-      <div className="sticky bottom-0 z-10 short:static -mx-1 flex flex-col gap-2 rounded-xl border border-border bg-surface/95 p-3 shadow-popover backdrop-blur sm:flex-row sm:items-center sm:justify-end">
+          what was refused right there. */}
+      <div data-bottom-bar="" className="sticky bottom-0 z-10 short:static -mx-1 flex flex-col gap-2 rounded-xl border border-border bg-surface/95 p-3 shadow-popover backdrop-blur sm:flex-row sm:items-center sm:justify-end">
         {state.error ? (
-          <FormMessage className="sm:me-auto">{tErrors(state.error)}</FormMessage>
-        ) : state.status === "saved" ? (
-          <FormMessage tone="success" className="sm:me-auto">
-            {tCommon("saved")}
-          </FormMessage>
+          <div className="sm:me-auto">
+            <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
+          </div>
         ) : null}
         <SubmitButton className="w-full sm:w-auto">{tCommon("save")}</SubmitButton>
       </div>

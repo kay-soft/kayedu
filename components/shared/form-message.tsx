@@ -25,16 +25,19 @@ export function FormMessage({
   tone = "error",
   children,
   className,
+  silent,
 }: {
   tone?: keyof typeof TONES;
   children: React.ReactNode;
   className?: string;
+  /** Something else already says it to a screen reader (`AnswerMessage`'s toast). */
+  silent?: boolean;
 }) {
   const { className: toneClass, Icon } = TONES[tone];
 
   return (
     <p
-      role={tone === "error" ? "alert" : "status"}
+      role={silent ? undefined : tone === "error" ? "alert" : "status"}
       className={cn(
         "flex items-start gap-2 rounded-lg border px-3 py-2 text-sm",
         toneClass,
@@ -49,7 +52,7 @@ export function FormMessage({
 
 export function FieldError({ children, id }: { children: React.ReactNode; id?: string }) {
   return (
-    <p id={id} className="text-xs font-medium text-danger-fg">
+    <p id={id} data-field-error="" className="text-xs font-medium text-danger-fg">
       {children}
     </p>
   );

@@ -108,9 +108,11 @@
       "retry": "Retry",
       "region": "Notifications",
       "networkError": "Couldn’t reach the server. Check the connection and try again.",
-      "saved": "Saved."
+      "saved": "Saved.",
+      "notSaved": "Not saved yet. The reason is shown in the form."
     },
     "keep": "Keep it",
+    "working": "Working…",
     "errorSummary": {
       "title": "{count, plural, one {# field needs} other {# fields need}} attention.",
       "first": "Go to the first"
@@ -310,12 +312,6 @@
       "subject": "Subject you teach",
       "subjectHint": "Filled in for you when you ask for a class or a session. You can change it any time.",
       "subjectNone": "Choose later",
-      "under15": {
-        "legend": "Are you under 15?",
-        "yes": "Yes",
-        "no": "No",
-        "ask": "Ask a parent or guardian to agree. Your branch will give them a form to sign, or they can confirm from their own KayEdu account."
-      },
       "phoneHintConfirm": "An Egyptian mobile. You can confirm it with a code after this step.",
       "phoneRecords": "When you confirm your number, KayEdu shows you the centers and private teachers that registered a student with it. You choose which records are yours. They cannot see each other's records.",
       "phoneChildren": "When you confirm your number, KayEdu asks you about students registered with it. You say which ones are your children."
@@ -393,7 +389,6 @@
       "intentRequired": "Choose how you are joining.",
       "phoneHasAccount": "This phone number already has an account — sign in instead. Is this a new number for you? Contact KayEdu. Sharing a phone with a brother or sister? Use another number, and ask your center to write it on your record.",
       "termsRequired": "Tick the box to agree before you continue.",
-      "under15Required": "Choose yes or no.",
       "invalidSignIn": "Wrong phone, email or password.",
       "invalidPhoneOrEmail": "Enter a mobile number or an email address.",
       "botCheckFailed": "We could not check that you are a person. Wait for the check above the button, then try again.",
@@ -680,9 +675,6 @@
       "accountGradeNotOffered": "This branch does not offer the grade on the student's account.",
       "promotionNoNextGrade": "That is the last grade — there is no next grade to promote to.",
       "promotionNotNextGrade": "Students can only move to the next grade. The grade order may have changed — reload the page and check the preview again.",
-      "supportNoConsent": "Support mode can't change a guardian's consent. Only the branch can.",
-      "consentAlreadyReceived": "The consent is already recorded.",
-      "consentNotReceived": "No consent is recorded, so there is nothing to remove.",
       "tooManyPhoneChanges": "You can change this number again in {minutes, plural, one {# minute} other {# minutes}}.",
       "newNumberGone": "This number is not waiting any more. Reload the page.",
       "recordChanged": "This record was changed a moment ago. Reload the page, then try again.",
@@ -719,9 +711,6 @@
       "system": "Education system",
       "allSystems": "All systems",
       "taughtSystem": "System taught here",
-      "consent": "Guardian consent",
-      "consentAny": "All students",
-      "consentMissing": "Consent missing",
       "teacher": "Teacher",
       "allTeachers": "All teachers",
       "class": "Class",
@@ -1047,45 +1036,6 @@
     "account": {
       "title": "Account",
       "description": "The login this record belongs to."
-    },
-    "consent": {
-      "title": "Guardian consent",
-      "description": "Whether a parent or guardian agreed that this branch keeps this student's data.",
-      "state": {
-        "received": "Received",
-        "missing": "Missing",
-        "notNeeded": "Not needed",
-        "unknown": "Not known yet"
-      },
-      "neededLabel": "Needed",
-      "neededYes": "Yes",
-      "neededNo": "No",
-      "neededUnknown": "Nobody has said",
-      "fromStudent": "The student said at sign-up that they are under 15.",
-      "fromStudentNo": "The student said at sign-up that they are not under 15.",
-      "receivedLabel": "Received",
-      "method": {
-        "SIGNED_PAPER": "Signed paper",
-        "PARENT_PORTAL": "Confirmed by a parent in their account"
-      },
-      "receivedOn": "On",
-      "recordedBy": "Recorded by",
-      "confirmedBy": "Confirmed by",
-      "markNeeded": "Consent is needed",
-      "markNotNeeded": "Consent is not needed",
-      "markReceived": "Record signed paper",
-      "remove": "Remove the consent",
-      "receivedTitle": "Record the signed consent?",
-      "receivedBody": "Do this only when the signed paper is in your hands. Your name and the date are kept with it.",
-      "removeTitle": "Remove the recorded consent?",
-      "removeBody": "For a mistake, or when the parent or guardian takes it back. The student is then shown as missing consent if one is needed.",
-      "printTitle": "Consent form to sign",
-      "printAr": "Print in Arabic",
-      "printEn": "Print in English",
-      "supportNote": "Support mode can't change this.",
-      "nothingBlocked": "Nothing is blocked while the consent is missing.",
-      "saved": "Consent saved.",
-      "printHint": "Give the form to the parent or guardian to sign, then record it here."
     },
     "phoneChange": {
       "hint": "New number? Change it here. Don't add the student again.",
@@ -3174,6 +3124,9 @@
       "actions": "Actions",
       "none": "Not set",
       "saved": "Changes saved.",
+      "moveUp": "Move {name} up",
+      "moveDown": "Move {name} down",
+      "moved": "Order saved. {name} was moved.",
       "emptyHint": "Add the first one using the form above — it becomes selectable everywhere it applies.",
       "deactivatedInstead": "Records already use this, so it was deactivated instead of deleted. Their history is unchanged.",
       "created": "Added.",
@@ -3379,7 +3332,7 @@
       "addTitle": "Add a payment method",
       "addDescription": "Use the name staff and students know it by, e.g. \"Vodafone Cash\".",
       "listTitle": "Payment methods",
-      "listDescription": "Renaming changes only what is recorded from now on. A method already used by recorded money is deactivated instead of deleted. At least one must stay active.",
+      "listDescription": "The first one is already chosen wherever money is recorded. Use the arrows to change the order. Renaming changes only what is recorded from now on. A method already used by recorded money is deactivated instead of deleted. At least one must stay active.",
       "empty": "No payment methods yet.",
       "emptyHint": "Add the first one with the Add button above.",
       "fields": {
@@ -4712,6 +4665,13 @@
     "pastEmptyHint": "Your attendance shows up here after a session is marked.",
     "showMoreUpcoming": "{count, plural, one {Show # more upcoming session} other {Show # more upcoming sessions}}"
   },
+  "EarlierSessions": {
+    "title": "Earlier sessions",
+    "close": "Close",
+    "older": "Earlier: {month}",
+    "newer": "Later: {month}",
+    "empty": "No sessions in this month."
+  },
   "StudentClasses": {
     "title": "My classes",
     "subtitle": "Every class you're in, at every branch, with what's coming up in each.",
@@ -4964,22 +4924,6 @@
       "more": "{count, plural, one {Show # more purchase} other {Show # more purchases}}",
       "copies": "{count, plural, one {# copy} other {# copies}}",
       "codes": "{count, plural, one {# code card} other {# code cards}}"
-    },
-    "consent": {
-      "title": "Your consent is needed",
-      "body": "{branch} needs a parent or guardian to agree that it keeps and uses {child}'s data on KayEdu.",
-      "read": "Read the Privacy Policy",
-      "confirm": "I agree for my child",
-      "confirmTitle": "Confirm your consent?",
-      "confirmBody": "You confirm that you are {child}'s parent or legal guardian, and that you agree that {branch} keeps and uses their data as the Privacy Policy says. To take it back later, tell the branch.",
-      "received": "Consent for {child} at {branch}: received on {date}.",
-      "saved": "Thank you. The branch can see your consent now.",
-      "errors": {
-        "notFound": "This child is no longer linked to you.",
-        "alreadyReceived": "The branch already has a consent for this child.",
-        "notNeeded": "The branch isn't asking for a consent for this child.",
-        "failed": "Something went wrong. Try again."
-      }
     }
   },
   "AdminCenters": {
@@ -5109,13 +5053,7 @@
       "auditDescription": "Every visit to this page, and every action taken here, is recorded.",
       "auditEmpty": "No activity recorded yet.",
       "unknownActor": "KayEdu's system, or a person since deleted",
-      "auditEmptyHint": "Status and history-window changes for this branch will be listed here.",
-      "settingsTitle": "Settings",
-      "settingsDescription": "Branch settings only a platform admin changes.",
-      "assistantsLabel": "Allow teacher assistants",
-      "assistantsHint": "A premium teacher can give an assistant access to their exams, homework, classes and requests at this branch, on the teacher's behalf. On by default. Turn it off and assistants lose this branch at once; the teachers themselves are not affected.",
-      "saveSettings": "Save settings",
-      "settingsSaved": "Settings saved."
+      "auditEmptyHint": "Status and history-window changes for this branch will be listed here."
     },
     "errors": {
       "forbidden": "You are not allowed to do this.",
@@ -5729,7 +5667,50 @@
     "assistantPermissionsSaved": "Permissions saved.",
     "assistantPermissionsUnchanged": "Nothing changed.",
     "assistantLeft": "You're no longer this teacher's assistant.",
-    "memberRemoved": "Removed from Users & roles."
+    "memberRemoved": "Removed from Users & roles.",
+    "added": "Added.",
+    "deleted": "Deleted.",
+    "orderSaved": "Order saved.",
+    "branchDeleted": "Branch deleted.",
+    "requestApproved": "Request approved.",
+    "requestDeclined": "Request declined.",
+    "requestSent": "Request sent.",
+    "requestWithdrawn": "Request withdrawn.",
+    "bookingApproved": "Booking approved.",
+    "bookingDeclined": "Booking declined.",
+    "bookingCancelled": "Booking cancelled.",
+    "booked": "Booked. The session is on your schedule.",
+    "classJoined": "You joined the class.",
+    "classAdded": "Class added.",
+    "classDeleted": "Class deleted.",
+    "sessionAdded": "Session added.",
+    "sessionDeleted": "Session deleted.",
+    "sessionEnded": "Session ended.",
+    "sessionCancelled": "Session cancelled.",
+    "studentAddedToSession": "Student added to the session.",
+    "attendanceSaved": "Attendance saved.",
+    "studentCheckedIn": "Student checked in.",
+    "paymentRecorded": "Payment recorded.",
+    "paymentVoided": "Payment voided.",
+    "paymentRefunded": "Payment refunded.",
+    "invitationCreated": "Invitation created.",
+    "invitationAccepted": "Invitation accepted.",
+    "teacherAllowedAgain": "This teacher can send requests again.",
+    "settlementApproved": "Settlement approved.",
+    "settlementPaid": "Settlement paid.",
+    "settlementCancelled": "Settlement cancelled.",
+    "studentDeleted": "Student deleted.",
+    "cardCreated": "The ID card is ready.",
+    "codeSent": "Code sent.",
+    "passwordChanged": "Password changed.",
+    "accountCreated": "Account created.",
+    "agreed": "Thank you. Your agreement is saved.",
+    "ratingSent": "Thank you. Your rating is sent.",
+    "deactivatedInstead": "Deactivated.",
+    "waitingApproval": "Request sent. The branch will decide.",
+    "notLetIn": "Not let in. No attendance or payment was recorded.",
+    "examSubmitted": "Submitted.",
+    "workspaceCreated": "Workspace created."
   },
   "Account": {
     "title": "Account settings",
@@ -5741,8 +5722,10 @@
       "study": "Study",
       "teacher": "Teacher",
       "assistants": "Assistant roles",
+      "joinAssistants": "Join as an assistant",
       "signature": "Signature",
       "premium": "Premium",
+      "joinPremium": "Join as premium",
       "app": "App",
       "leaveTitle": "Leave without saving?",
       "leaveDescription": "What you typed here is not saved yet.",
@@ -7483,9 +7466,9 @@
       "permissionsTitle": "What you may do",
       "permissionsDescription": "Preset: {preset}. Assistant since {date}.",
       "branchesTitle": "Where you can work",
-      "branchesDescription": "The teacher's branches that allow assistants. Each page in the menu shows only what the teacher let you do there.",
-      "noBranches": "Not available at the teacher's branches",
-      "noBranchesHint": "None of this teacher's branches allows assistants right now. The branch decides this, not the teacher.",
+      "branchesDescription": "The branches where this teacher teaches. Each page in the menu shows only what the teacher let you do there.",
+      "noBranches": "No branch to work at",
+      "noBranchesHint": "This teacher does not teach at a branch right now.",
       "workspacesTitle": "The teacher's workspaces",
       "workspacesDescription": "Private workspaces where you may work for the teacher.",
       "noWorkspaces": "Nothing to do in the teacher's workspaces",
@@ -10799,8 +10782,8 @@
             ],
             "Students, as well:",
             [
-              "Your grade and education system, and your answer to “Are you under 15?”. We do not ask for a birth date. If you gave no grade or system and a center's record is linked to your account, that center's are copied to your account. You can change them.",
-              "At each branch: your code, your contact details, your parent's or guardian's name and number, and whether a guardian agreed.",
+              "Your grade and education system. We do not ask for a birth date. If you gave no grade or system and a center's record is linked to your account, that center's are copied to your account. You can change them.",
+              "At each branch: your code, your contact details, and your parent's or guardian's name and number.",
               "If a teacher brought you to a center as their private student: the teacher keeps your mobile number, your email and your parent's name and number, as the teacher typed them or as your account has them. The center's record has your name, grade and education system, and none of these. The center can still have a number of its own, if you or your parent gave it one.",
               "At each branch: when the branch called or wrote to you or your parent, what came of it, and a short note it may add. We do not keep the message.",
               "Your classes, sessions, attendance, bookings and requests.",
@@ -10812,7 +10795,6 @@
             "Parents, as well:",
             [
               "The children you are linked to, and how the link was made.",
-              "A consent you confirmed for your child.",
               "Which notices about your children you want, and since when."
             ],
             "People a branch writes down by name only, for one session (fast attendance):",
@@ -10918,7 +10900,7 @@
           "blocks": [
             [
               "The log of routine actions: 30 days.",
-              "The log of money, permissions, security, consent, and corrections to attendance and marks: 5 years.",
+              "The log of money, permissions, security, and corrections to attendance and marks: 5 years.",
               "A branch that KayEdu deletes can be brought back for 30 days. After that it is hidden, but not yet erased.",
               "Everything else, such as student records, payments, exams and files: how long is under legal review. Today it stays until the branch deletes it, and a record with history, such as attendance, bookings, payments or exams, cannot be deleted.",
               "The names of people who were written down by name only: they stay with the session. A name that was removed stays in the branch's records as removed. How long is under legal review.",
@@ -10931,9 +10913,9 @@
         "children": {
           "title": "Children",
           "blocks": [
-            "Most students on KayEdu are under 18. A student who signs up is asked whether they are under 15. If they are, the account is marked as needing a parent's or guardian's consent.",
-            "The branch records whether it received that consent: a signed paper, or a linked parent's own confirmation in their account. A teacher who uses a private workspace asks for it on their own.",
-            "Today KayEdu records this and does not block the account. The rules for under 15 and for under 18 are under legal review."
+            "Most students on KayEdu are under 18. We do not ask for a birth date or an age.",
+            "The center, or the teacher with a private workspace, is responsible for having the family's agreement. The Terms of Use say so.",
+            "The rules for under 15 and for under 18 are under legal review."
           ]
         },
         "rights": {
@@ -10943,7 +10925,6 @@
               "To see what is kept about you, or to get a copy.",
               "To correct it.",
               "To have it deleted, where nothing requires it to be kept.",
-              "To take back a consent. This does not change what happened before.",
               "To complain."
             ],
             "For a branch's record, ask the branch first. For your account, or if the branch does not answer, write to the data protection contact at the top of this page. A parent or guardian can ask for their child. We may ask for proof of who you are. The time we have to answer is under legal review."
@@ -11005,7 +10986,6 @@
               "One person, one account. Use your real name, your own email and your own mobile number.",
               "Keep your password to yourself. You are responsible for what is done with your account until you tell us or your branch that someone else has it.",
               "If a branch registered you before, your new account can open that branch's record of you.",
-              "A student under 15 needs a parent or guardian to agree.",
               "A parent links to a child only with a code from the child or the branch, or with the number the branch has on the child's record. Do not link to a child who is not yours."
             ]
           ]
@@ -11016,7 +10996,7 @@
             "The branch is responsible for:",
             [
               "what it types about students, parents and staff, and that it is allowed to keep it;",
-              "a parent's or guardian's consent where one is needed;",
+              "having the family's agreement to keep a student's data;",
               "who on its staff can see and do what;",
               "its lessons, prices, rooms, teachers and timetable."
             ],
@@ -11097,31 +11077,6 @@
           ]
         }
       }
-    },
-    "consentForm": {
-      "title": "Parent or guardian consent",
-      "draft": "Draft, under legal review",
-      "intro": "This form is for the parent or guardian of the student below. Please read it, sign it and give it back to the branch.",
-      "student": "Student",
-      "code": "Student code",
-      "grade": "Grade",
-      "branch": "Branch",
-      "whatTitle": "What you are agreeing to",
-      "what": [
-        "The branch uses KayEdu, a computer system, to run its classes.",
-        "The branch keeps in it: the student's name, mobile number and grade, your name and number, classes, attendance, payments, purchases, and exam and homework answers and marks.",
-        "Branch staff see it as far as their permissions allow. The student's teachers and their assistants see what they need for their classes. You can follow the student from your own account.",
-        "KayEdu staff can open the branch's data to give support or to check abuse.",
-        "The data is stored outside Egypt, by the companies named in KayEdu's Privacy Policy."
-      ],
-      "rightsTitle": "Your rights",
-      "rights": "You can ask the branch to show you, correct or delete this data, and you can take back your consent at any time by telling the branch. The full policy is at <address></address>.",
-      "statement": "I am the parent or legal guardian of this student. I have read this form and I agree that the branch keeps and uses this data as described.",
-      "name": "Name of the parent or guardian",
-      "relation": "Relation to the student",
-      "signature": "Signature",
-      "date": "Date",
-      "receivedBy": "Received at the branch by"
     }
   },
   "PhoneCode": {
@@ -11829,6 +11784,7 @@
     "paymentMethod_activate": "{who} turned the payment method <a>{r}</a> back on",
     "paymentMethod_deactivate": "{who} turned the payment method <a>{r}</a> off",
     "paymentMethod_deactivate__used": "{who} tried to delete the payment method <a>{r}</a>; payments use it, so it was turned off instead",
+    "paymentMethod_move": "{who} moved the payment method <a>{r}</a> to place {n} in the list",
     "paymentMethod_delete": "{who} deleted a payment method that was never used",
     "permission_matrix_update": "{who} changed what staff may do",
     "permission_matrix_update__same": "{who} saved the staff permissions with no change",
@@ -12100,7 +12056,9 @@
       "plan_premium_6": "Premium for 6 months",
       "plan_premium_12": "Premium for 12 months",
       "request_BRING_STUDENTS": "bringing private students",
-      "nameNotShown": "(name not shown)"
+      "nameNotShown": "(name not shown)",
+      "SIGNED_PAPER": "Signed paper",
+      "PARENT_PORTAL": "Confirmed by a parent in their account"
     },
     "gone": {
       "announcement": "(deleted announcement)",

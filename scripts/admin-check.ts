@@ -2015,8 +2015,8 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
     check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
   }
   const centerPage = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/centers/[id]/page.tsx")));
-  check("The branch's admin page keeps the Settings card's \"Allow teacher assistants\" (Y5) and offers Open as support",
-    /<BranchSettingsForm[\s\S]*?allowTeacherAssistants=/.test(centerPage) && /<SupportOpenButton /.test(centerPage));
+  check("The branch's admin page has no \"Allow teacher assistants\" any more (UP1) and offers Open as support",
+    !/BranchSettingsForm|allowTeacherAssistants/.test(centerPage) && /<SupportOpenButton /.test(centerPage));
 }
 
 // ── 12. Y21 (D-Y21): KayEdu billing ─────────────────────────────────────────

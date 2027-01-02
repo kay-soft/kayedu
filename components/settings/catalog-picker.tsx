@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { selectCatalogEntriesAction } from "@/app/[locale]/(center)/settings/actions";
 import type { CatalogEntryKind } from "@/components/settings/catalog-section";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -110,7 +111,7 @@ function PickDialog({
       submitDisabled={picked.size === 0}
     >
       <div className="@container flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         {entries.length > SEARCH_FROM ? (
           <div className="relative">
             <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden />

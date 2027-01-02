@@ -164,7 +164,7 @@ export function StudentForm({
           <GradeWarningStep warning={warning} pending={pending} asSubmit takeFocus onCancel={() => setDismissedWarning(state)} />
         ) : null}
         {state.error && !state.gradeWarning ? (
-          <PlaceRefusal registered={registered !== null} place="class">
+          <PlaceRefusal answer={state} registered={registered !== null} place="class">
             {tErrors(state.error, state.errorDate ? { date: state.errorDate } : undefined)}
           </PlaceRefusal>
         ) : null}

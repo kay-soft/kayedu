@@ -145,16 +145,16 @@ export async function isStudentAccount(db: Db, userId: string): Promise<boolean>
  * - `branchCode` — a student account otherwise: only a code printed by a branch,
  *   which opens that branch alone. Never the parent phone, never another
  *   student's invitation;
- * - `none` — it said it is under 15 (GO1).
+ * - `none` — there is no such account.
  */
 export type ParentWays = "every" | "branchCode" | "none";
 
 export async function parentWays(db: Db, userId: string): Promise<ParentWays> {
   const [account, student] = await Promise.all([
-    db.user.findUnique({ where: { id: userId }, select: { signupIntent: true, alsoStudiesAt: true, declaredUnder15: true } }),
+    db.user.findUnique({ where: { id: userId }, select: { signupIntent: true, alsoStudiesAt: true } }),
     isStudentAccount(db, userId),
   ]);
-  if (!account || account.declaredUnder15) return "none";
+  if (!account) return "none";
   if (!student || account.signupIntent === "PARENT") return "every";
   return account.alsoStudiesAt && account.signupIntent !== "STUDENT" ? "every" : "branchCode";
 }

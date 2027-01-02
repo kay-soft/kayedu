@@ -9,7 +9,8 @@ import { IDLE_ADMIN_ACTION_STATE } from "@/app/[locale]/(admin)/admin/centers/ac
 import { transitionCenterLifecycleAction } from "@/app/[locale]/(admin)/admin/centers/actions";
 import { LifecycleTransitionForm } from "@/app/[locale]/(admin)/admin/centers/lifecycle-transition-form";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
+import { FieldError } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -136,7 +137,7 @@ function StateDialog({
       <input type="hidden" name="id" value={centerId} />
       <input type="hidden" name="to" value={move === "suspend" ? "SUSPENDED" : "ACTIVE"} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-text-secondary">
           {EFFECTS[move].map((effect) => (
             <li key={effect}>{t(`${move}.effects.${effect}`)}</li>

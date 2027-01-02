@@ -6,9 +6,9 @@ import { setStudentActiveAction } from "@/app/[locale]/(center)/students/actions
 import { StudentTick } from "@/app/[locale]/(center)/students/student-bulk";
 import { PrivateContactNote, PrivateStudentBadge, SameNameBadge } from "@/components/center/private-student";
 import { ContactButton } from "@/components/student-contact/contact-button";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Ltr } from "@/components/shared/ltr";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/lib/i18n/navigation";
@@ -146,7 +146,7 @@ export function StudentRow({
 
       {state.error ? (
         <div className="col-span-2 tbl:w-full tbl:basis-full">
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
         </div>
       ) : null}
     </li>

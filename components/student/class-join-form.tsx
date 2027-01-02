@@ -4,12 +4,12 @@ import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { joinClassByLinkAction } from "@/app/[locale]/(auth)/join-link-actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { JoinSummaryList } from "@/components/student/join-summary-list";
 import type { JoinSummary } from "@/lib/join-summary";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_JOIN_CLASS_STATE } from "@/lib/validation/private-students";
 
 /**
@@ -23,10 +23,11 @@ export function ClassJoinForm({ token, summary, standing }: { token: string; sum
   const tErrors = useTranslations("JoinLink.errors");
   const locale = useLocale();
   const [state, action] = useGuardedActionState(joinClassByLinkAction, IDLE_JOIN_CLASS_STATE);
+  useActionFeedback(state, { success: () => t("joined") });
 
   if (state.status) {
     return (
-      <div role="status" className="flex flex-col gap-3 rounded-xl border border-success/30 bg-success-bg p-4">
+      <div className="flex flex-col gap-3 rounded-xl border border-success/30 bg-success-bg p-4">
         <p className="flex items-start gap-2 text-sm font-medium text-success-fg">
           <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>{t("joined")}</span>
@@ -55,7 +56,7 @@ export function ClassJoinForm({ token, summary, standing }: { token: string; sum
           <p className="text-xs text-text-secondary">{t("givesMore")}</p>
         </div>
       </div>
-      {state.error ? <FormMessage tone={state.error === "studyMismatch" ? "warning" : "error"}>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} tone={state.error === "studyMismatch" ? "warning" : "error"}>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</AnswerMessage> : null}
       <SubmitButton className="h-11 w-full" pendingLabel={t("joining")}>
         {warned ? t("joinAnyway") : t("join")}
       </SubmitButton>

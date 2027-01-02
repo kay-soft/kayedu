@@ -22,6 +22,7 @@ import { createTerm, deleteTerm, setTermActive, updateTerm } from "@/lib/db/term
 import {
   createPaymentMethod,
   deletePaymentMethod,
+  movePaymentMethod,
   renamePaymentMethod,
   setPaymentMethodActive,
 } from "@/lib/db/payment-methods";
@@ -46,6 +47,7 @@ import {
   catalogSelectionUpdateSchema,
   subjectScopeSchema,
   generalSettingsSchema,
+  paymentMethodMoveSchema,
   paymentMethodSchema,
   paymentMethodUpdateSchema,
   permissionMatrixSchema,
@@ -610,6 +612,38 @@ export async function togglePaymentMethodAction(
   return { status: "saved" };
 }
 
+/** UP1 (D-UP1-4): one step up or down in the branch's own order. */
+export async function movePaymentMethodAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const scope = await editorScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = paymentMethodMoveSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return NOT_FOUND;
+
+  const { id, direction, locale } = parsed.data;
+  const result = await movePaymentMethod(prisma, scope.ctx.center.id, id, direction);
+  if (!result.ok) return { error: result.error };
+
+  if (result.from !== result.to) {
+    await writeAuditLog({
+      centerId: scope.ctx.center.id,
+      actorUserId: scope.ctx.user.id,
+      action: "paymentMethod.move",
+      entityType: "CenterPaymentMethod",
+      entityId: id,
+      before: { place: result.from },
+      after: { place: result.to },
+    });
+  }
+
+  revalidateSettings(locale);
+  return { status: "moved" };
+}
+
 export async function deletePaymentMethodAction(
   _state: ActionState,
   formData: FormData,
@@ -865,7 +899,6 @@ export async function saveGeneralSettingsAction(
       // Y15: the branch's address and map link — set or not, never the text.
       hasAddress: address !== null,
       hasMapUrl: mapUrl !== null,
-      // Y5: allowTeacherAssistants left this form — the admin writer audits it.
     },
   });
 

@@ -3,11 +3,11 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { updateSessionDescriptionAction } from "@/app/[locale]/(teacher)/teacher/sessions/actions";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Textarea } from "@/components/ui/textarea";
 import { IDLE_TEACHER_STATE } from "@/lib/validation/teacher";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
@@ -34,6 +34,7 @@ function SessionDescriptionFormFields({
     updateSessionDescriptionAction,
     IDLE_TEACHER_STATE,
   );
+  useActionFeedback(state, { success: () => t("saved") });
   useDraftSaved(state.status ? state : null);
 
   return (
@@ -57,11 +58,8 @@ function SessionDescriptionFormFields({
         />
       </div>
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "saved" ? (
-        <FormMessage tone="success">{t("saved")}</FormMessage>
-      ) : null}
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <SubmitButton className="self-start">{t("save")}</SubmitButton>
     </form>
   );

@@ -292,7 +292,7 @@ export async function teacherAddsStudentsCases(prisma: PrismaClient, check: Chec
     const lateRecord = await prisma.studentProfile.findFirst({ where: { centerId: s.at.id, firstName: "Late" } });
     const lateTold = await notices(prisma, s.at.id, ["TEACHER_REGISTERED_STUDENT"]);
     check("a refused place keeps the student and says so, and the branch hears of them (D-BUG3-13)", late.registeredOnly?.studentProfileId === lateRecord?.id && lateRecord !== null && lateTold.length === 2 && lateTold.every((item) => sameJson(item.payload, { studentProfileId: lateRecord.id, teacherUserId: s.teacher.id })), JSON.stringify([late, lateTold]));
-    check("a new student's record says nothing of a guardian or a consent (GO1): the branch's to fill", made[0]?.parentPhone === null && made[0]?.guardianConsentNeeded === null);
+    check("a new student's record says nothing of a guardian: the branch's to fill", made[0]?.parentPhone === null);
 
     // ── No money ──
     check("after all of it: no payment, refund, settlement, sale or attendance exists at the branch", (await moneyRows(prisma, s.at.id)) === 0);

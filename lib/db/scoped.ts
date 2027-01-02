@@ -1093,7 +1093,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           orderBy: [{ active: "desc" }, ...PAYMENT_METHOD_ORDER],
         }),
 
-      /** What a payment picker offers — active only, oldest first. */
+      /** What a payment picker offers — active only, in the branch's own order. */
       listActive: () => listActivePaymentMethods(prisma, centerId),
 
       findById: (id: string) =>

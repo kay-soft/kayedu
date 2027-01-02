@@ -1,28 +1,16 @@
 /**
  * GO1's cases (D-GO1-1 … D-GO1-9), shared by the gates that own them:
- * `check:account` runs `signUpAgreementCases` (the box, the under-15 question),
- * `check:people` runs `staffConsentCases` (a branch's own record, the filter,
- * the audit row), `check:parent` runs `parentConsentCases` (the portal's one
- * write) and `check:public` runs `legalPageCases` (the two pages, their facts
- * and their two languages). The database ones use AA7's throwaway branches and
- * remove them, pass or fail.
+ * `check:account` runs `signUpAgreementCases` (the box) and `check:public` runs
+ * `legalPageCases` (the two pages, their facts and their two languages). UP1
+ * (D-UP1-3) deleted guardian consent and the under-15 question, with their cases.
  */
-import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import type { PrismaClient } from "@prisma/client";
-
 import { profileFromMetadata } from "../../lib/auth/identity-link.ts";
-import { changeConsentAsStaff, confirmConsentAsParent, consentForChild } from "../../lib/db/guardian-consent.ts";
-import { studentListFilterWhere } from "../../lib/db/people-filters.ts";
-import { scopedData, scopedWhere } from "../../lib/db/tenant-scope.ts";
-import { guardianConsentState } from "../../lib/guardian-consent.ts";
 import { COMPANY_FACTS, LEGAL, TERMS_VERSIONS, legalProblems, mustAcceptTerms, type LegalFacts } from "../../lib/legal.ts";
 import { ROUTES } from "../../lib/routes.ts";
 import { acceptTermsSchema, inviteSignUpSchema, signUpSchema } from "../../lib/validation/auth.ts";
-import { confirmChildConsentSchema } from "../../lib/validation/guardian-consent.ts";
-import { makeCenter, withCleanup } from "./aa7-cases.ts";
 import { sameJson } from "./same-json.ts";
 import { readSource } from "./source.ts";
 
@@ -35,7 +23,7 @@ const code = (path: string) => read(path).replace(/\/\*[\s\S]*?\*\//g, "").repla
 // ── Sign-up (check:account) ─────────────────────────────────────────────────
 
 export function signUpAgreementCases(check: Check): void {
-  console.log("\nGO1 — the Terms box and the under-15 question at sign-up");
+  console.log("\nGO1 — the Terms box at sign-up");
   const base = {
     firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", phone: "01012345678",
     email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en",
@@ -45,7 +33,7 @@ export function signUpAgreementCases(check: Check): void {
   const signUp = (extra: Record<string, string>) => problem(signUpSchema.safeParse({ ...base, ...extra }));
   check(
     "GO1: nobody signs up without the box — student, parent, teacher or invited staff",
-    signUp({ signupIntent: "STUDENT", under15: "no" }) === "acceptTerms:termsRequired" &&
+    signUp({ signupIntent: "STUDENT" }) === "acceptTerms:termsRequired" &&
       signUp({ signupIntent: "PARENT" }) === "acceptTerms:termsRequired" &&
       signUp({ signupIntent: "TEACHER" }) === "acceptTerms:termsRequired" &&
       problem(inviteSignUpSchema.safeParse({ ...base, invite: "x".repeat(32) })) === "acceptTerms:termsRequired",
@@ -54,13 +42,11 @@ export function signUpAgreementCases(check: Check): void {
     "GO1: any value but a ticked box is refused",
     ["", "off", "true"].every((value) => signUp({ signupIntent: "PARENT", acceptTerms: value }) === "acceptTerms:termsRequired"),
   );
+  const form = code("app/[locale]/(auth)/register/register-form.tsx");
   check(
-    "GO1: a student must answer under 15, yes or no; nobody else is asked",
-    signUp({ signupIntent: "STUDENT", acceptTerms: "on" }) === "under15:under15Required" &&
-      signUp({ signupIntent: "STUDENT", acceptTerms: "on", under15: "yes" }) === "ok" &&
-      signUp({ signupIntent: "STUDENT", acceptTerms: "on", under15: "no" }) === "ok" &&
-      signUp({ signupIntent: "PARENT", acceptTerms: "on" }) === "ok" &&
-      signUp({ signupIntent: "TEACHER", acceptTerms: "on" }) === "ok",
+    "UP1: nobody is asked an age — a student signs up with the box alone, and an old form's answer is dropped",
+    signUp({ signupIntent: "STUDENT", acceptTerms: "on" }) === "ok" && signUp({ signupIntent: "PARENT", acceptTerms: "on" }) === "ok" && signUp({ signupIntent: "TEACHER", acceptTerms: "on" }) === "ok" &&
+      !("under15" in signUpSchema.parse({ ...base, signupIntent: "STUDENT", acceptTerms: "on", under15: "yes" })) && !/under.?15/i.test(form),
   );
   const box = code("components/legal/accept-terms-box.tsx");
   check("GO1: the box is never ticked for the person", /name="acceptTerms"/.test(box) && !/defaultChecked|\bchecked/.test(box));
@@ -73,14 +59,6 @@ export function signUpAgreementCases(check: Check): void {
     metadata({ signup_intent: "PARENT", terms_version: "2099-final" }).termsVersion === null &&
       metadata({ signup_intent: "PARENT" }).termsVersion === null &&
       metadata({ signup_intent: "PARENT", terms_version: LEGAL.version }).termsVersion === LEGAL.version,
-  );
-  check(
-    "GO1: the under-15 answer is kept for a student only, and never guessed",
-    metadata({ signup_intent: "STUDENT", under_15: true }).declaredUnder15 === true &&
-      metadata({ signup_intent: "STUDENT", under_15: false }).declaredUnder15 === false &&
-      metadata({ signup_intent: "STUDENT" }).declaredUnder15 === null &&
-      metadata({ signup_intent: "STUDENT", under_15: "yes" }).declaredUnder15 === null &&
-      metadata({ signup_intent: "PARENT", under_15: true }).declaredUnder15 === null,
   );
   check("GO1: Account shows the Terms and the Privacy Policy", /<LegalLinks\b|ROUTES\.terms/.test(code("app/[locale]/account/page.tsx")));
 }
@@ -103,176 +81,6 @@ export function termsQuestionSteps(termsQuestionPath: (user: { termsVersion: str
     ["the accept action writes the session's own account and takes no user id", /acceptCurrentTerms\(prisma, user\.id\)/.test(action) && /getCurrentUser\(\)/.test(action) && !/formData\.get\(/.test(action) && !("userId" in acceptTermsSchema.shape)],
     ["the writer touches one signed-in account and only the version and the time", (writer.match(/\buser\.update/g) ?? []).length === 1 && /where: \{ id: selfUserId, authId: \{ not: null \}/.test(writer) && /data: \{ termsVersion: version, termsAcceptedAt: now \}/.test(writer)],
   ];
-}
-
-// ── A branch's own record (check:people) ────────────────────────────────────
-
-type ConsentWorld = Awaited<ReturnType<typeof consentWorld>>;
-
-async function consentWorld(prisma: PrismaClient, tag: string) {
-  const branch = await makeCenter(prisma, `${tag}-a`);
-  const other = await makeCenter(prisma, `${tag}-b`);
-  let seq = 0;
-  const person = (declaredUnder15: boolean | null = null) => {
-    seq += 1;
-    return prisma.user.create({
-      data: { firstName: "P", lastName: `${seq}`, email: `aa7-cases-${tag}-${seq}-${randomUUID().slice(0, 6)}@kayedu.test`, locale: "en", declaredUnder15 },
-    });
-  };
-  const studentAt = async (centerId: string, userId: string, extra: { guardianConsentNeeded?: boolean; active?: boolean } = {}) =>
-    prisma.studentProfile.create({
-      data: scopedData(centerId, { userId, studentCode: `GO1-${tag}-${++seq}`, firstName: "S", lastName: `${seq}`, ...extra }),
-    });
-  const record = (id: string) =>
-    prisma.studentProfile.findUniqueOrThrow({ where: { id }, include: { user: { select: { declaredUnder15: true } } } });
-  const audits = (entityId: string) => prisma.auditLog.findMany({ where: { action: "student.consent", entityId }, orderBy: { createdAt: "asc" } });
-  return { branch, other, person, studentAt, record, audits };
-}
-
-export function staffConsentCases(prisma: PrismaClient, check: Check): Promise<void> {
-  return withCleanup(prisma, "GO1 — guardian consent on a branch's own record", async () => {
-    const w: ConsentWorld = await consentWorld(prisma, "go1-staff");
-    const desk = await w.person();
-    const set = (centerId: string, studentProfileId: string, change: Parameters<typeof changeConsentAsStaff>[1]["change"]) =>
-      changeConsentAsStaff(prisma, { centerId, actorUserId: desk.id, studentProfileId, change });
-
-    // Every combination of the two answers and a method: the rule and the filter say the same thing.
-    const rows: string[] = [];
-    for (const declared of [null, true, false]) {
-      for (const needed of [null, true, false]) {
-        const user = await w.person(declared);
-        const profile = await w.studentAt(w.branch.id, user.id, needed === null ? {} : { guardianConsentNeeded: needed });
-        rows.push(profile.id);
-        await w.studentAt(w.other.id, user.id, { guardianConsentNeeded: true });
-      }
-    }
-    const signed = await w.studentAt(w.branch.id, (await w.person(true)).id);
-    rows.push(signed.id);
-    const received = await set(w.branch.id, signed.id, "received");
-    const listed = await prisma.studentProfile.findMany({
-      where: scopedWhere(w.branch.id, studentListFilterWhere({ status: "all", consentMissing: true })),
-      select: { id: true },
-    });
-    const byRule: string[] = [];
-    for (const id of rows) if (guardianConsentState(await w.record(id)) === "missing") byRule.push(id);
-    check(
-      "GO1: Consent missing lists exactly the students the rule calls missing, of this branch only (4 of 10)",
-      byRule.length === 4 && sameJson(listed.map((row) => row.id).sort(), byRule.sort()),
-      `${listed.length} listed, ${byRule.length} by the rule`,
-    );
-
-    const after = await w.record(signed.id);
-    check(
-      "GO1: a signed paper keeps how, when and who recorded it",
-      received.ok && after.guardianConsentMethod === "SIGNED_PAPER" && after.guardianConsentAt !== null && after.guardianConsentByUserId === desk.id,
-    );
-    const twice = await set(w.branch.id, signed.id, "received");
-    check("GO1: a second signed paper is refused, and writes nothing", !twice.ok && twice.error === "alreadyReceived" && (await w.audits(signed.id)).length === 1);
-    const elsewhere = await set(w.other.id, signed.id, "removed");
-    check("GO1: another branch can't touch the record (notFound)", !elsewhere.ok && elsewhere.error === "notFound" && (await w.record(signed.id)).guardianConsentMethod === "SIGNED_PAPER");
-    const removed = await set(w.branch.id, signed.id, "removed");
-    const cleared = await w.record(signed.id);
-    check(
-      "GO1: a removed consent is missing again, with nothing left of the old one",
-      removed.ok && guardianConsentState(cleared) === "missing" && cleared.guardianConsentAt === null && cleared.guardianConsentByUserId === null,
-    );
-    const notNeeded = await set(w.branch.id, signed.id, "notNeeded");
-    check("GO1: staff's own answer wins over the student's", notNeeded.ok && guardianConsentState(await w.record(signed.id)) === "notNeeded");
-    const same = await set(w.branch.id, signed.id, "notNeeded");
-    const trail = await w.audits(signed.id);
-    check("GO1: the same answer twice writes one audit row", same.ok && !same.changed && trail.length === 3);
-    check(
-      "GO1: each row is at this branch, by the person who did it, with yes/no and the method only",
-      trail.every(
-        (row) =>
-          row.centerId === w.branch.id && row.actorUserId === desk.id &&
-          [row.before, row.after].every((side) => sameJson(Object.keys(side as object).sort(), ["method", "needed"])),
-      ),
-    );
-
-    const raced = await w.studentAt(w.branch.id, (await w.person(true)).id);
-    const both = await Promise.all([set(w.branch.id, raced.id, "received"), set(w.branch.id, raced.id, "received")]);
-    check("GO1: two people recording it at once: one is kept, the other is told", both.filter((result) => result.ok).length === 1 && (await w.audits(raced.id)).length === 1);
-
-    const action = code("app/[locale]/(center)/students/actions.ts").split("export async function changeGuardianConsentAction")[1]?.split("\nexport ")[0] ?? "";
-    check(
-      "GO1: the action goes through the student permission, then refuses support mode, before it writes",
-      action.indexOf("studentScope()") >= 0 && action.indexOf("studentScope()") < action.indexOf("ctx.support") && action.indexOf("ctx.support") < action.indexOf("changeConsentAsStaff("),
-    );
-  });
-}
-
-// ── The parent portal's one write (check:parent) ────────────────────────────
-
-export function parentConsentCases(prisma: PrismaClient, check: Check): Promise<void> {
-  return withCleanup(prisma, "15. GO1 — a linked parent confirms for their own child", async () => {
-    const w: ConsentWorld = await consentWorld(prisma, "go1-parent");
-    const parent = await w.person();
-    const link = (studentUserId: string, revoked = false) =>
-      prisma.familyLink.create({
-        data: { parentUserId: parent.id, studentUserId, source: "STUDENT_INVITE", ...(revoked ? { status: "REVOKED" as const, revokedAt: new Date() } : {}) },
-      });
-    const confirm = (studentProfileId: string) => confirmConsentAsParent(prisma, { parentUserId: parent.id, studentProfileId });
-    const untouched = async (id: string) => (await w.record(id)).guardianConsentMethod === null && (await w.audits(id)).length === 0;
-
-    const child = await w.person(true);
-    const here = await w.studentAt(w.branch.id, child.id);
-    const there = await w.studentAt(w.other.id, child.id);
-    await link(child.id);
-    const done = await confirm(here.id);
-    const row = await w.record(here.id);
-    check(
-      "GO1: a linked parent confirms: the method is the portal, with the time and the parent's id",
-      done.ok && row.guardianConsentMethod === "PARENT_PORTAL" && row.guardianConsentAt !== null && row.guardianConsentByUserId === parent.id,
-    );
-    check("GO1: the child's record at another branch is untouched — each branch asks for itself", await untouched(there.id));
-    const [audit] = await w.audits(here.id);
-    check(
-      "GO1: audited at that branch with the parent as actor, yes/no and the method only",
-      audit?.centerId === w.branch.id && audit.actorUserId === parent.id && sameJson(audit.after, { needed: null, method: "PARENT_PORTAL" }),
-    );
-    const again = await confirm(here.id);
-    check("GO1: a second confirmation is refused (alreadyReceived)", !again.ok && again.error === "alreadyReceived" && (await w.audits(here.id)).length === 1);
-    const seen = await consentForChild(prisma, w.branch.id, here.id);
-    check("GO1: the portal then shows it as received", seen?.state === "received" && seen.at !== null);
-
-    const refusals: [string, string, string][] = [];
-    const stranger = await w.studentAt(w.branch.id, (await w.person(true)).id);
-    refusals.push(["another parent's child", stranger.id, "notFound"]);
-    const former = await w.person(true);
-    const formerProfile = await w.studentAt(w.branch.id, former.id);
-    await link(former.id, true);
-    refusals.push(["a child whose link was ended", formerProfile.id, "notFound"]);
-    const older = await w.person(false);
-    const olderProfile = await w.studentAt(w.branch.id, older.id);
-    await link(older.id);
-    refusals.push(["a child whose consent is not needed", olderProfile.id, "notNeeded"]);
-    const unasked = await w.person(null);
-    const unaskedProfile = await w.studentAt(w.branch.id, unasked.id);
-    await link(unasked.id);
-    refusals.push(["a child nobody has asked about", unaskedProfile.id, "notNeeded"]);
-    const inactive = await w.studentAt(w.other.id, former.id, { active: false });
-    refusals.push(["an inactive record", inactive.id, "notFound"]);
-    for (const [label, id, expected] of refusals) {
-      const result = await confirm(id);
-      check(`GO1: ${label} is refused (${expected}) and nothing is written`, !result.ok && result.error === expected && (await untouched(id)));
-    }
-
-    const owner = await w.person();
-    const personal = await prisma.organization.create({ data: { name: "aa7-cases-go1-ws", ownerUserId: owner.id } });
-    const workspace = await prisma.center.create({
-      data: { slug: "aa7-cases-go1-ws", name: "GO1 workspace", kind: "PERSONAL", organizationId: personal.id, settings: { create: { timezone: "Africa/Cairo" } } },
-    });
-    const privateRow = await w.studentAt(workspace.id, child.id);
-    const inWorkspace = await confirm(privateRow.id);
-    check("GO1: a teacher's private workspace is not a branch record (notFound)", !inWorkspace.ok && inWorkspace.error === "notFound" && (await untouched(privateRow.id)));
-
-    const action = code("app/[locale]/(parent)/parent/consent-actions.ts");
-    check(
-      "GO1: the parent is the session's own, never a form field",
-      /requireParentUser\(\)/.test(action) && /parentUserId: user\.id/.test(action) && sameJson(Object.keys(confirmChildConsentSchema.shape).sort(), ["locale", "studentProfileId"]),
-    );
-  });
 }
 
 // ── The two pages (check:public) ────────────────────────────────────────────

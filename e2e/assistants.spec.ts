@@ -18,7 +18,7 @@ import { ACCOUNTS, SEED } from "./support/accounts";
 import { closeNav, expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { choose, dayFromToday, field, openDialog, pickDate } from "./support/ui";
+import { choose, dayFromToday, expectToast, field, openDialog, pickDate } from "./support/ui";
 
 /**
  * Assistants (W7a, D-W36): a platform admin gives a tagged fixture teacher
@@ -39,10 +39,9 @@ import { choose, dayFromToday, field, openDialog, pickDate } from "./support/ui"
  * class, opens its results and files a new-session request (a reschedule
  * request does not exist for the teacher either — backlog); the manager sees it
  * in the approvals queue and the audit log as the teacher's, "via assistant",
- * never the assistant; the manager turns "Allow teacher assistants" off and
- * the assistant loses Downtown on the next request. The two `@write` projects
+ * never the assistant. The two `@write` projects
  * take turns on a lock (it changes shared seed state), and the teardown
- * restores the premium and the setting and removes the run's rows by tag.
+ * restores the premium and removes the run's rows by tag.
  */
 
 function escapeRegExp(text: string): string {
@@ -181,7 +180,7 @@ test("@write assistants: premium teacher invites, an account confirms the code, 
     const codeField = assistantPage.getByLabel(field(msg("Assistants.join.codeLabel")));
     await codeField.fill("ABCD-EFGH-2345");
     await assistantPage.getByRole("button", { name: msg("Assistants.join.continue"), exact: true }).click();
-    await expect(assistantPage.getByText(msg("Assistants.errors.invalidCode"))).toBeVisible();
+    await expect(assistantPage.getByText(msg("Assistants.errors.invalidCode")).first()).toBeVisible();
     await codeField.fill(code!.toLowerCase());
     await assistantPage.getByRole("button", { name: msg("Assistants.join.continue"), exact: true }).click();
     await expect(assistantPage.getByRole("heading", { name: msg("Assistants.join.confirmTitle", { teacher: teacherName }) })).toBeVisible();
@@ -219,6 +218,7 @@ test("@write assistants: premium teacher invites, an account confirms the code, 
     await expect(page.getByRole("heading", { name: new RegExp(escapeRegExp(people.assistant.last)) })).toBeVisible();
     await page.getByRole("button", { name: msg("Assistants.teacher.remove"), exact: true }).click();
     await openDialog(page).getByRole("button", { name: msg("Assistants.teacher.remove"), exact: true }).click();
+    await expectToast(page, msg("Toasts.assistantRemoved"));
     await expect(page.getByText(msg("Assistants.teacher.noAssistants"))).toBeVisible();
 
     // Gone on the assistant's next request.
@@ -278,7 +278,7 @@ async function takeLock(db: PrismaClient) {
   throw new Error("e2e assistants W7b: the other project still holds the lock");
 }
 
-test("@write assistants act on behalf: an exam built, published and read, a request filed, seen as the teacher's, and the branch switch", async ({
+test("@write assistants act on behalf: an exam built, published and read, a request filed, and seen as the teacher's", async ({
   browser,
   appLocale,
   msg,
@@ -301,11 +301,7 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
 
   const teacher = await db.user.findUniqueOrThrow({ where: { email: ACCOUNTS.teacherDowntown.email } });
   const downtown = await db.center.findFirstOrThrow({ where: { name: SEED.downtown }, select: { id: true } });
-  const manager = await db.user.findUniqueOrThrow({ where: { email: ACCOUNTS.manager.email }, select: { id: true } });
-  const original = {
-    premiumUntil: teacher.premiumUntil,
-    allow: (await db.centerSettings.findUniqueOrThrow({ where: { centerId: downtown.id } })).allowTeacherAssistants,
-  };
+  const original = { premiumUntil: teacher.premiumUntil };
   const classGroup = await db.classGroup.findFirstOrThrow({
     where: { centerId: downtown.id, teacherId: teacher.id, active: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -449,31 +445,14 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
     await expect(managerPage.getByText(msg("Audit.viaAssistant")).first()).toBeVisible();
     await expect(managerPage.getByText(person.last)).toHaveCount(0);
 
-    // ── The branch switch: off, and the assistant loses Downtown ─────────
-    // Y5 (D-Y05) old → new: the switch left Settings → General (the manager no
-    // longer sees it); the platform admin turns it off on the branch's admin page.
-    await managerPage.goto(`/${appLocale}/settings`);
-    await expectHealthy(managerPage, appLocale);
-    await expect(managerPage.getByRole("switch", { name: new RegExp(escapeRegExp(msg("AdminCenters.detail.assistantsLabel"))) })).toHaveCount(0);
+    // UP1 (D-UP1-2): no page has the old "Allow teacher assistants" switch any more.
     const adminPage = await as("admin");
     await adminPage.goto(`/${appLocale}/admin/centers/${downtown.id}`);
     await expectHealthy(adminPage, appLocale);
-    const toggle = adminPage.getByRole("switch", { name: new RegExp(escapeRegExp(msg("AdminCenters.detail.assistantsLabel"))) });
-    await expect(toggle).toBeChecked();
-    await toggle.click();
-    await adminPage.getByRole("button", { name: msg("AdminCenters.detail.saveSettings"), exact: true }).click();
-    await expect(adminPage.getByText(msg("AdminCenters.detail.settingsSaved")).first()).toBeVisible();
-    expect((await db.centerSettings.findUniqueOrThrow({ where: { centerId: downtown.id } })).allowTeacherAssistants).toBe(false);
-
-    await assistantPage.goto(`/${appLocale}/assistant/${teacher.id}`);
-    await expectHealthy(assistantPage, appLocale);
-    await expect(assistantPage.getByRole("listitem").filter({ hasText: SEED.downtown })).toHaveCount(0);
-    await assistantPage.goto(`${base}/${assessmentId}`);
-    await expect(assistantPage.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toHaveCount(0);
+    await expect(adminPage.locator('input[name="allowTeacherAssistants"]')).toHaveCount(0);
   } finally {
     await assistantContext.close();
     // Restore the seed's shared state first, then remove this run's rows.
-    await db.centerSettings.update({ where: { centerId: downtown.id }, data: { allowTeacherAssistants: original.allow } });
     await db.user.update({ where: { id: teacher.id }, data: { premiumUntil: original.premiumUntil } });
     await removeE2eAssessments(db, `${e2eTag.toLowerCase()}-w7b`);
     if (assistantId) {
@@ -483,9 +462,6 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
     await db.assistantInvite.deleteMany({ where: { teacherUserId: teacher.id, createdAt: { gte: startedAt } } });
     await deleteAuditRows(db, { actorUserId: teacher.id, action: { startsWith: "assistant." }, createdAt: { gte: startedAt } });
     await deleteAuditRows(db, { action: { startsWith: "platform.premium." }, entityId: teacher.id, createdAt: { gte: startedAt } });
-    await deleteAuditRows(db, { actorUserId: manager.id, action: "center.settings.update", centerId: downtown.id, createdAt: { gte: startedAt } });
-    // Y5: the admin writer's row for this run's switch-off.
-    await deleteAuditRows(db, { action: "center.settings.update", centerId: downtown.id, createdAt: { gte: startedAt }, actor: { isPlatformAdmin: true } });
     await removeE2eUsers(db, e2eTag);
     await resetJoinLimits(db);
     for (const authId of authIds) {
@@ -498,7 +474,6 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
   // What this run created is gone, and the seed's shared state is as it was.
   const after = await db.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
   expect(after.premiumUntil?.getTime() ?? null).toBe(original.premiumUntil?.getTime() ?? null);
-  expect((await db.centerSettings.findUniqueOrThrow({ where: { centerId: downtown.id } })).allowTeacherAssistants).toBe(original.allow);
   expect(
     {
       users: await db.user.count({ where: { email: person.email } }),

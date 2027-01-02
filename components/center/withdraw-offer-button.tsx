@@ -4,8 +4,7 @@ import { Undo2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { notify } from "@/components/ui/toast";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useGuardedActionState, useActionFeedback } from "@/lib/ui/action-feedback";
 import { IDLE_APPROVALS_STATE, type ApprovalsActionState } from "@/lib/validation/approvals";
 
 /** AA14 (U4) — the branch takes back what it offered a teacher: the request is pending again, as they sent it. */
@@ -18,13 +17,11 @@ export function WithdrawOfferButton({
 }) {
   const t = useTranslations("RequestOffers");
   const locale = useLocale();
-  // A toast, sent from here: the refreshed page has moved the row away.
-  const [, withdraw, pending] = useGuardedActionState(async (previous: ApprovalsActionState, formData: FormData) => {
-    const next = await action(previous, formData);
-    if (next.status === "offerWithdrawn") notify("success", t("withdrawn"));
-    else if (next.error) notify("error", t.has(`errors.${next.error}`) ? t(`errors.${next.error}`) : t("errors.failed"));
-    return next;
-  }, IDLE_APPROVALS_STATE);
+  const [state, withdraw, pending] = useGuardedActionState(action, IDLE_APPROVALS_STATE);
+  useActionFeedback(state, {
+    success: () => t("withdrawn"),
+    error: (key) => (t.has(`errors.${key}`) ? t(`errors.${key}`) : t("errors.failed")),
+  });
 
   return (
     <ConfirmAction

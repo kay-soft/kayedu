@@ -15,14 +15,13 @@ import {
 import { ProofFields, useProofSubmit } from "@/app/[locale]/(admin)/admin/billing/payment-proof";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { notify } from "@/components/ui/toast";
 import {
   BILLING_CYCLES,
   BILLING_DEFAULT_GRACE_DAYS,
@@ -77,15 +76,16 @@ function useCloseOnSuccess(state: BillingActionState, onOpenChange: (open: boole
  */
 function useRecordPayment(action: typeof recordOrganizationPaymentAction, recorded: string) {
   const router = useRouter();
-  return useGuardedActionState(async (previous: BillingActionState, formData: FormData) => {
+  const result = useGuardedActionState(async (previous: BillingActionState, formData: FormData) => {
     const answer = await action(previous, formData);
     if (answer.status === "recorded") {
-      notify("success", recorded);
       markFormsSaved();
       if (answer.href) router.push(answer.href);
     }
     return answer;
   }, IDLE_BILLING_STATE);
+  useActionFeedback(result[0], { success: () => recorded });
+  return result;
 }
 
 /** A trigger sized for a row (compact from md) or a page header. */
@@ -163,7 +163,7 @@ function BillingPlanDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="organizationId" value={organizationId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="plan-price" label={t("monthlyPrice")} error={err("monthlyPrice")}>
             <Input
@@ -365,7 +365,7 @@ function OrganizationPaymentDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="organizationId" value={organizationId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="org-pay-from" label={t("periodFrom")} error={err("periodFrom")}>
             <DatePicker id="org-pay-from" name="periodFrom" defaultValue={next.from} todayIso={todayIso} />
@@ -464,7 +464,7 @@ function PremiumPaymentDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="userId" value={userId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="premium-months" label={t("months")} error={errorText(state.fieldErrors?.months)}>
             <Select
@@ -557,7 +557,7 @@ function VoidDialog({ open, onOpenChange, paymentId, amount, premium }: Dialog &
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="paymentId" value={paymentId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <Field id="void-reason" label={t("reason")} hint={t("reasonHint", { max: BILLING_LIMITS.voidReasonMax })} error={errorText(state.fieldErrors?.reason)}>
           <Textarea
             id="void-reason"
@@ -641,7 +641,7 @@ function SuspendDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="organizationId" value={organizationId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <ul className="flex flex-col gap-2">
           {branches.map((branch) => (
             <li key={branch.id} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm">

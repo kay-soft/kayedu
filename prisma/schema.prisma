@@ -664,10 +664,8 @@ model User {
   // linked or unlinked (lib/db/account-link.ts).
   termsVersion    String?
   termsAcceptedAt DateTime?
-  // GO1 (D-GO1-6): a student's own answer to "Are you under 15?" at sign-up.
-  // Null = never asked. True = the person needs a parent's or guardian's
-  // consent; recorded only, nothing is blocked. No birth date is kept. Travels
-  // with the login like the two above.
+  // **DEPRECATED (UP1, D-UP1-3)** — GO1's "Are you under 15?" at sign-up is
+  // gone: nothing reads or writes this (docs/05, entry 102).
   declaredUnder15 Boolean?
   // GO3 (D-GO3-8): when a parent's account pressed "I also study at a center".
   // From then on it is asked about student records that hold its own confirmed
@@ -1231,10 +1229,8 @@ model CenterSettings {
   // sign-in). Only ACTIVE/GRACE branches are ever listed, whatever this says
   // (lib/db/public-catalog.ts). It never affects the signed-in student Discover.
   publicListing            Boolean        @default(true)
-  // W7b (D-W19, D-W37): whether a premium teacher's assistants may read and
-  // act at this branch on the teacher's behalf. Off removes the branch from
-  // every assistant page and read on the next request; the teacher is
-  // unaffected. Edited in Settings → General (`center.settings.edit`).
+  // **DEPRECATED (UP1, D-UP1-2)** — "Allow teacher assistants" is always on:
+  // nothing reads or writes this. Kept until the pilot is over (docs/05, entry 102).
   allowTeacherAssistants   Boolean        @default(true)
   // Y9 (D-Y09): "Any teacher can send class and session requests". On, any
   // teacher account may request here — this branch's trusted teachers and
@@ -1868,8 +1864,7 @@ model ClassSchedule {
 // PEOPLE IN CENTER
 // ─────────────────────────────────────────────────────────────
 
-/// GO1 (D-GO1-7): how a guardian's consent reached the branch — a signed paper
-/// staff recorded, or a linked parent's own confirmation in the parent portal.
+/// **DEPRECATED (UP1, D-UP1-3)** — GO1's guardian consent is gone (docs/05, entry 102).
 enum GuardianConsentMethod {
   SIGNED_PAPER
   PARENT_PORTAL
@@ -1941,13 +1936,9 @@ model StudentProfile {
   // self-registered student to complete their profile exactly once — never a
   // second time, and never at all for a staff-created one.
   profileCompletedAt DateTime?
-  // GO1 (D-GO1-7): a parent's or guardian's consent, as THIS branch has it on
-  // record. `Needed` is staff's own answer; null follows the account's
-  // `declaredUnder15`. The other three say it was received — how, when, and who
-  // recorded it (the staff member, or the parent themselves) — all or none
-  // (hand-written CHECK `StudentProfile_guardianConsent_check`). `ByUserId` is a
-  // plain id, no FK: the record outlives an account. Written only by
-  // lib/db/guardian-consent.ts, audited `student.consent`. It blocks nothing.
+  // **DEPRECATED (UP1, D-UP1-3)** — GO1's guardian consent, as this branch had it on
+  // record, is gone: nothing reads or writes these four (docs/05, entry 102). The
+  // hand-written CHECK `StudentProfile_guardianConsent_check` goes with them.
   guardianConsentNeeded   Boolean?
   guardianConsentMethod   GuardianConsentMethod?
   guardianConsentAt       DateTime?
@@ -2998,6 +2989,10 @@ model CenterPaymentMethod {
   center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
   name      String
   active    Boolean  @default(true)
+  // UP1 (D-UP1-4) — the branch's own order (Settings → Payment methods, Move up and
+  // Move down). The first active one is what every money form starts on. Null = never
+  // ordered, or added since: after the numbered ones, oldest first.
+  position  Int?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

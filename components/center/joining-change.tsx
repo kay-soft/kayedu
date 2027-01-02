@@ -4,7 +4,7 @@ import { startTransition, useRef, useState, type FormEvent, type ReactNode } fro
 import { useLocale, useTranslations } from "next-intl";
 
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { formatNumber } from "@/lib/format";
 import { joiningToken, joiningTotal, type JoiningNumbers, type JoiningReport } from "@/lib/joining-options";
@@ -117,32 +117,40 @@ function JoiningConfirmDialog({
   );
 }
 
-/** After the save: how many were approved or declined, and which still wait and why. */
+/** UP1: how many waiting requests the save approved or declined, as the toast says it. */
+export function useJoiningWords(): (report?: JoiningReport) => string | null {
+  const t = useTranslations("Joining");
+  return (report) =>
+    report
+      ? [
+          report.approved > 0 ? t("approved", { count: report.approved }) : null,
+          report.declined > 0 ? t("declined", { count: report.declined }) : null,
+        ]
+          .filter(Boolean)
+          .join(" ") || null
+      : null;
+}
+
+/** After the save: which requests still wait, and why. */
 export function JoiningReportNotice({ report }: { report?: JoiningReport }) {
   const t = useTranslations("Joining");
   const locale = useLocale();
-  if (!report) return null;
-  const waiting = report.left.reduce((sum, row) => sum + row.count, 0);
+  const waiting = report ? report.left.reduce((sum, row) => sum + row.count, 0) : 0;
+  if (!report || waiting === 0) return null;
 
   return (
-    <div className="flex flex-col gap-2">
-      {report.approved > 0 ? <FormMessage tone="success">{t("approved", { count: report.approved })}</FormMessage> : null}
-      {report.declined > 0 ? <FormMessage tone="success">{t("declined", { count: report.declined })}</FormMessage> : null}
-      {waiting > 0 ? (
-        <div role="status" className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg p-3 text-sm text-warning-fg">
-          <p className="font-medium">{t("left", { count: waiting })}</p>
-          <ul className="flex flex-col gap-1 ps-5">
-            {report.left.map((row) => (
-              <li key={row.reason} className="list-disc text-text-primary">
-                {t("leftRow", { number: formatNumber(row.count, locale), reason: t(`reasons.${row.reason}`) })}
-              </li>
-            ))}
-          </ul>
-          <LinkButton href={ROUTES.centerApprovals} className="w-full sm:w-fit">
-            {t("openApprovals")}
-          </LinkButton>
-        </div>
-      ) : null}
+    <div role="status" className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg p-3 text-sm text-warning-fg">
+      <p className="font-medium">{t("left", { count: waiting })}</p>
+      <ul className="flex flex-col gap-1 ps-5">
+        {report.left.map((row) => (
+          <li key={row.reason} className="list-disc text-text-primary">
+            {t("leftRow", { number: formatNumber(row.count, locale), reason: t(`reasons.${row.reason}`) })}
+          </li>
+        ))}
+      </ul>
+      <LinkButton href={ROUTES.centerApprovals} className="w-full sm:w-fit">
+        {t("openApprovals")}
+      </LinkButton>
     </div>
   );
 }
@@ -151,5 +159,5 @@ export function JoiningReportNotice({ report }: { report?: JoiningReport }) {
 export function JoiningNotAllowed({ state }: { state: JoiningState }) {
   const t = useTranslations("Joining");
   if (state.error !== "joiningNotAllowed" || !state.joining) return null;
-  return <FormMessage>{t("notAllowed", { count: joiningTotal(state.joining) })}</FormMessage>;
+  return <AnswerMessage answer={state}>{t("notAllowed", { count: joiningTotal(state.joining) })}</AnswerMessage>;
 }

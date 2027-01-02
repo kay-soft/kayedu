@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 /**
  * The one confirmation for a destructive or irreversible verb on a row or a
@@ -72,12 +73,21 @@ export function ConfirmAction({
 }) {
   const t = useTranslations("Shared");
   const [open, setOpen] = useState(false);
+  // UP1: the window has closed, so the button it came from says it is working,
+  // from the press until the caller lets it be pressed again.
+  const [sent, setSent] = useState<"no" | "sent" | "working">("no");
+  if (sent === "sent" && disabled) setSent("working");
+  if (sent === "working" && !disabled) setSent("no");
+  const working = sent === "working";
 
   return (
     <DialogShell
       open={open}
       onOpenChange={(next) => {
-        if (next) onOpen?.();
+        if (next) {
+          onOpen?.();
+          setSent("no");
+        }
         setOpen(next);
       }}
       size="narrow"
@@ -86,11 +96,12 @@ export function ConfirmAction({
           type="button"
           variant={variant}
           disabled={disabled}
+          aria-busy={working || undefined}
           className={triggerClassName}
           aria-label={iconOnly ? label : undefined}
           title={iconOnly ? label : undefined}
         >
-          {icon}
+          {working ? <Spinner /> : icon}
           {iconOnly ? null : label}
         </Button>
       }
@@ -106,6 +117,7 @@ export function ConfirmAction({
             event.preventDefault();
             return;
           }
+          setSent("sent");
           setOpen(false);
         },
       }}

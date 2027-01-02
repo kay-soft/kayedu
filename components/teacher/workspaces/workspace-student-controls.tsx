@@ -17,7 +17,7 @@ import { NamePairFields, type NamePairValues } from "@/components/shared/name-pa
 import { ParentFields, type StudentValues } from "@/components/center/student-fields";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -122,7 +122,7 @@ function AddStudentDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
         <StudentRecordFields idPrefix="ws-student" grades={grades} systems={systems} errors={errors} phoneHint={t("phoneHint")} />
       </div>
     </DialogShell>
@@ -278,7 +278,7 @@ function EditStudentDialog({
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
         <StudentRecordFields
           idPrefix={`ws-edit-${studentProfileId}`}
           values={values}
@@ -347,7 +347,7 @@ function CopyStudentDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
         <Field id="ws-student-source" label={t("student")} error={message(state.fieldErrors?.source)}>
           <Select id="ws-student-source" name="source" defaultValue="" required>
             <option value="" disabled>
@@ -390,7 +390,7 @@ export function EnrolStudentForm({
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="classId" value={classId} />
       <div className="min-w-0 flex-1">
-        {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{message(state.error)}</AnswerMessage> : null}
         <Field id={`ws-enrol-${classId}`} label={t("student")} error={message(state.fieldErrors?.studentProfileId)}>
           <Select id={`ws-enrol-${classId}`} name="studentProfileId" defaultValue="">
             <option value="" disabled>

@@ -16,10 +16,14 @@ import { isBookableNow } from "@/lib/db/session-seats";
 import { teacherDisplayNames } from "@/lib/db/discover";
 import {
   splitBookedSessions,
+  earlierAsked,
+  joinEarlier,
   studentBookedUpcoming,
+  studentEarlierSessions,
   studentScheduleAt,
   type BookedUpcomingSession,
   type ScheduleStatus,
+  type StartedScheduleEntry,
 } from "@/lib/db/student-portal";
 import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
 import { SessionNotebook } from "@/components/student/notebook-homework";
@@ -33,6 +37,7 @@ import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/
 import { ScheduleDateFilter } from "./schedule-date-filter";
 import { CappedList } from "@/components/shared/capped-list";
 import { EmptyState } from "@/components/shared/empty-state";
+import { EarlierSessions } from "@/components/student/earlier-sessions";
 import { optionalKind, sessionLabelParts, type SessionKind } from "@/lib/session-label";
 import { ResultsRegion } from "@/components/shared/results-region";
 
@@ -99,6 +104,8 @@ type PastRow = {
   kind: SessionKind | undefined;
 };
 
+const newestFirst = (a: PastRow, b: PastRow) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime);
+
 async function loadCenterSchedule(
   centerId: string,
   centerName: string,
@@ -107,12 +114,15 @@ async function loadCenterSchedule(
   now: Date,
   locale: string,
   privateClass: boolean,
-): Promise<{ upcoming: UpcomingRow[]; past: PastRow[] }> {
+  earlierDays: { start: Date; end: Date } | null,
+): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; earlier: PastRow[]; older: Date | null; newer: Date | null }> {
   // AA12 (T51, D-AA12-8): one split for the student and the parent — what has
   // not started is upcoming; what has (live, closed early, past its end) is
   // past, with its status. R7b: each centre's own calendar day and zone.
-  const [schedule, notebook] = await Promise.all([
+  // UP1 (D-UP1-6): Past is the last 7 days; what is before them is asked for.
+  const [schedule, earlier, notebook] = await Promise.all([
     studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now),
+    studentEarlierSessions(prisma, centerId, studentProfileId, timeZone, now, earlierDays),
     studentNotebook(prisma, centerId, studentProfileId, { now }),
   ]);
 
@@ -120,6 +130,7 @@ async function loadCenterSchedule(
     ...new Set([
       ...schedule.upcoming.map((row) => row.teacherId),
       ...schedule.started.map((row) => row.session.teacherId),
+      ...earlier.entries.map((row) => row.session.teacherId),
     ]),
   ];
   const names = await teacherDisplayNames(prisma, centerId, teacherIds, await getLocale());
@@ -143,7 +154,7 @@ async function loadCenterSchedule(
     kind: optionalKind(row),
   }));
 
-  const past = schedule.started.map((row) => ({
+  const toPast = (row: StartedScheduleEntry): PastRow => ({
     centerId,
     centerName,
     sessionId: row.session.id,
@@ -164,9 +175,15 @@ async function loadCenterSchedule(
     note: row.session.studentNote,
     notebook: notebookOf(notebook, row.session.id),
     kind: optionalKind(row.session),
-  }));
+  });
 
-  return { upcoming, past };
+  return {
+    upcoming,
+    past: schedule.started.map(toPast),
+    earlier: earlier.entries.map(toPast),
+    older: earlier.older,
+    newer: earlier.newer,
+  };
 }
 
 /**
@@ -244,6 +261,9 @@ export default async function StudentSchedulePage({
   const locale = await getLocale();
 
   const now = new Date();
+  const shownZone = commonTimeZone(contexts.filter((ctx) => ctx.studentProfile).map((ctx) => centreTimeZone(ctx.settings)));
+  const today = todayInTimezone(shownZone, now);
+  const asked = earlierAsked({ earlier: rawParams.earlier, date: dateFilter }, today);
 
   const [perCenter, bookedRows] = await Promise.all([
     Promise.all(
@@ -258,6 +278,7 @@ export default async function StudentSchedulePage({
             now,
             locale,
             ctx.center.kind === "PERSONAL",
+            asked.days,
           ),
         ),
     ),
@@ -274,14 +295,7 @@ export default async function StudentSchedulePage({
   // Rule (`commonTimeZone`): the zone all this student's centres share, else
   // the platform default — a cosmetic marker only; every query above used its
   // own centre's day. Pinned by `check:timezone`.
-  const todayIso = dateKey(
-    todayInTimezone(
-      commonTimeZone(
-        contexts.filter((ctx) => ctx.studentProfile).map((ctx) => centreTimeZone(ctx.settings)),
-      ),
-      now,
-    ),
-  );
+  const todayIso = dateKey(today);
 
   // An enrolled session wins: a student who enrolled after booking sees it once.
   const enrolledSessionIds = new Set(perCenter.flatMap((entry) => entry.upcoming.map((row) => row.sessionId)));
@@ -315,7 +329,9 @@ export default async function StudentSchedulePage({
         notebook: row.notebook,
         kind: row.kind,
       })),
-  ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
+  ].sort(newestFirst);
+  const earlier = perCenter.flatMap((entry) => entry.earlier).sort(newestFirst);
+  const around = joinEarlier(perCenter);
   const nowRows: NowRow[] = past
     .filter((row) => row.live)
     .map((row) => ({
@@ -332,7 +348,39 @@ export default async function StudentSchedulePage({
     }));
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;
-  const pastFiltered = dateFilter ? past.filter((row) => dateKey(row.date) === dateFilter) : past;
+  // A day further back than the list goes: its own sessions, read for that day.
+  const pastFiltered = dateFilter ? [...past.filter((row) => dateKey(row.date) === dateFilter), ...earlier] : past;
+  const pastRow = (row: PastRow) => (
+    <div
+      key={row.sessionId}
+      className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
+    >
+      <div className="min-w-0">
+        <SessionTitleLink href={ROUTES.studentSession(row.centerId, row.sessionId)}>
+          {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
+        </SessionTitleLink>
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
+          <span>{row.centerName}</span>
+          <span>{row.teacherName}</span>
+          <span>{formatDate(row.date, locale)}</span>
+          <span>{formatTime(row.startTime, locale)}</span>
+          {row.isDropIn ? <span>{t("dropIn")}</span> : null}
+          {row.paidAmount !== null ? <span>{formatMoney(row.paidAmount, locale)}</span> : null}
+        </p>
+        {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
+        <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
+        <SessionNoteDetail note={row.note} />
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
+        {row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
+        <SessionKindBadge kind={row.kind} />
+        {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
+        <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
+          {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}
+        </Badge>
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -414,48 +462,31 @@ export default async function StudentSchedulePage({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("pastTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {pastFiltered.length === 0 ? (
-              <EmptyState compact icon={<History />} title={t("pastEmpty")} description={t("pastEmptyHint")} />
-            ) : (
-              pastFiltered.map((row) => (
-                <div
-                  key={row.sessionId}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-border p-4 sm:items-center"
-                >
-                  <div className="min-w-0">
-                    <SessionTitleLink href={ROUTES.studentSession(row.centerId, row.sessionId)}>
-                      {[row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none")}
-                    </SessionTitleLink>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-                      <span>{row.centerName}</span>
-                      <span>{row.teacherName}</span>
-                      <span>{formatDate(row.date, locale)}</span>
-                      <span>{formatTime(row.startTime, locale)}</span>
-                      {row.isDropIn ? <span>{t("dropIn")}</span> : null}
-                      {row.paidAmount !== null ? <span>{formatMoney(row.paidAmount, locale)}</span> : null}
-                    </p>
-                    {row.notLetIn ? <NotLetInNote type={row.notLetIn} className="mt-1" /> : null}
-                    <SessionNotebook items={row.notebook} sessionId={row.sessionId} />
-                    <SessionNoteDetail note={row.note} />
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
-                    {row.privateClass ? <Badge variant="neutral">{tPrivate("privateClass")}</Badge> : null}
-                    <SessionKindBadge kind={row.kind} />
-                    {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
-                    <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
-                      {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}
-                    </Badge>
-                  </div>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+        {/* UP1 (D-UP1-6): the last 7 days; the rest a month at a time, under it. */}
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t("pastTitle")}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {pastFiltered.length === 0 ? (
+                <EmptyState compact icon={<History />} title={t("pastEmpty")} description={t("pastEmptyHint")} />
+              ) : (
+                pastFiltered.map(pastRow)
+              )}
+            </CardContent>
+          </Card>
+          {dateFilter ? null : (
+            <EarlierSessions
+              month={asked.month}
+              older={around.older}
+              newer={around.newer}
+              href={(month) => (month ? `${ROUTES.studentSchedule}?earlier=${month}` : ROUTES.studentSchedule)}
+            >
+              {earlier.map(pastRow)}
+            </EarlierSessions>
+          )}
+        </div>
       </ResultsRegion>
     </div>
   );

@@ -8,7 +8,7 @@ import { createTeacherAction } from "@/app/[locale]/(center)/teachers/actions";
 import { NewTeacherFields } from "@/components/center/new-teacher-fields";
 import { DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { IDLE_PEOPLE_STATE, teacherCreateSchema } from "@/lib/validation/people";
@@ -97,7 +97,7 @@ export function TeacherForm({
       <input type="hidden" name="locale" value={locale} />
 
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
         {branches.length > 1 ? (

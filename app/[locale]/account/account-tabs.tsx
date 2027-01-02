@@ -7,7 +7,7 @@ import { SoftLink } from "@/components/shared/soft-link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
-import { accountTabPath, tabOfSection, type AccountTab } from "@/lib/account-tabs";
+import { accountTabLabel, accountTabPath, tabOfSection, type AccountTab, type OfferTab } from "@/lib/account-tabs";
 import { hasTypedData } from "@/lib/client/form-draft";
 import { guardBack } from "@/lib/client/leave-guard";
 import { useRouter } from "@/lib/i18n/navigation";
@@ -32,7 +32,18 @@ function opensElsewhere(event: MouseEvent): boolean {
  * - **Something typed is asked about** before another tab takes its place, by a
  *   pill, the menu or the browser's Back.
  */
-export function AccountTabs({ tabs, active, from }: { tabs: readonly AccountTab[]; active: AccountTab; from?: AccountOrigin }) {
+export function AccountTabs({
+  tabs,
+  offers,
+  active,
+  from,
+}: {
+  tabs: readonly AccountTab[];
+  /** UP1: the two tabs that read "Join as …" for this person. */
+  offers: readonly OfferTab[];
+  active: AccountTab;
+  from?: AccountOrigin;
+}) {
   const t = useTranslations("Account.tabs");
   const router = useRouter();
   // The section dims while the next one loads, for the menu too (`SoftLink` does it for a pill).
@@ -81,7 +92,7 @@ export function AccountTabs({ tabs, active, from }: { tabs: readonly AccountTab[
                 : "border-border bg-surface text-text-secondary hover:border-brand hover:text-text-primary",
             )}
           >
-            {t(tab)}
+            {t(accountTabLabel(tab, offers))}
           </SoftLink>
         ))}
       </nav>
@@ -94,7 +105,7 @@ export function AccountTabs({ tabs, active, from }: { tabs: readonly AccountTab[
             const tab = tabs.find((each) => each === next);
             if (tab) open(tab);
           }}
-          options={tabs.map((tab) => ({ value: tab, label: t(tab) }))}
+          options={tabs.map((tab) => ({ value: tab, label: t(accountTabLabel(tab, offers)) }))}
         />
       </div>
 

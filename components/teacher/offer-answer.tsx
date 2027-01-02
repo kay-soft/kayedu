@@ -7,14 +7,15 @@ import { useLocale, useTranslations } from "next-intl";
 import { acceptOfferAction, declineOfferAction } from "@/app/[locale]/(teacher)/teacher/approvals/offer-actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogShell } from "@/components/shared/dialog-shell";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { RequestOfferDiff } from "@/components/shared/request-offer-diff";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { OfferView } from "@/lib/request-offer-view";
-import { notify } from "@/components/ui/toast";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
+import { IDLE_TEACHER_STATE } from "@/lib/validation/teacher";
 
 /**
  * AA14 (U4) — the teacher's answer to a request the branch changed. "See the
@@ -29,18 +30,15 @@ export function OfferAnswer({ centerId, view, headline }: { centerId: string; vi
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const errorText = (error: string) => (t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.failed"));
-  const told = (send: typeof acceptOfferAction) => async (previous: TeacherActionState, formData: FormData) => {
-    const next = await send(previous, formData);
-    if (next.status === "accepted" || next.status === "declined") notify("success", t(next.status));
-    else if (next.error) notify("error", errorText(next.error));
-    return next;
-  };
-  const [accepted, accept, accepting] = useGuardedActionState(told(acceptOfferAction), IDLE_TEACHER_STATE);
-  const [declined, decline, declining] = useGuardedActionState(told(declineOfferAction), IDLE_TEACHER_STATE);
+  const [accepted, accept, accepting] = useGuardedActionState(acceptOfferAction, IDLE_TEACHER_STATE);
+  useActionFeedback(accepted, { success: () => t("accepted") });
+  const [declined, decline, declining] = useGuardedActionState(declineOfferAction, IDLE_TEACHER_STATE);
+  useActionFeedback(declined, { success: () => t("declined") });
 
   if (accepted.status === "accepted") return <Badge variant="success">{t("accepted")}</Badge>;
   if (declined.status === "declined") return <Badge variant="neutral">{t("declined")}</Badge>;
-  const error = accepted.error ?? declined.error;
+  const answer = newestAnswer(accepted, declined);
+  const error = answer.error;
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     // Decline's own confirmation is a form inside this dialog: its submit bubbles here and is not an Accept.
@@ -85,7 +83,7 @@ export function OfferAnswer({ centerId, view, headline }: { centerId: string; vi
       <input type="hidden" name="id" value={view.id} />
       <div className="flex flex-col gap-4">
         {error ? (
-          <FormMessage>{errorText(error)}</FormMessage>
+          <AnswerMessage answer={answer}>{errorText(error)}</AnswerMessage>
         ) : (
           <FormMessage tone="info">{t("answerBy", { deadline: view.deadline })}</FormMessage>
         )}

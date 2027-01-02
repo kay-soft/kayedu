@@ -4,6 +4,7 @@ import { startTransition, useEffect, useId, useRef, useState, useTransition } fr
 import { Eraser, PenLine, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { ComingSoonNote } from "@/components/shared/coming-soon-note";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
@@ -120,7 +121,6 @@ function SignatureDialog({
   }, [saved, onOpenChange]);
 
   const errorText = (key: string) => (t.has(`errors.${key}`) ? t(`errors.${key}`) : t("errors.failed"));
-  const error = localError ?? state.error ?? null;
 
   const clearDrawing = () => {
     setDrawn(false);
@@ -158,7 +158,7 @@ function SignatureDialog({
         <ComingSoonNote />
       ) : (
         <div className="flex flex-col gap-4">
-          {error ? <FormMessage>{errorText(error)}</FormMessage> : null}
+          {localError ? <FormMessage>{errorText(localError)}</FormMessage> : state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
 
           {hasSignature ? (
             <div className="flex flex-col gap-2">

@@ -100,7 +100,6 @@ export function SessionCheckIn({
   const panelRef = useRef<CheckInConfirmHandle>(null);
   const latest = useRef(0);
   const [panel, setPanel] = useState<Panel>({ kind: "idle" });
-  const [lastMethodId, setLastMethodId] = useState<string | null>(null);
   /** D-BUG3-13 — the student registered from here, on the way to their check-in. */
   const [registeredId, setRegisteredId] = useState<string | null>(null);
 
@@ -137,8 +136,7 @@ export function SessionCheckIn({
     controlRef.current?.focus();
   }, []);
 
-  function saved(result: SessionActionState, methodId: string, name: string) {
-    if (methodId) setLastMethodId(methodId);
+  function saved(result: SessionActionState, name: string) {
     if (result.status === "notLetIn") {
       setPanel({ kind: "notice", tone: "warning", message: tEntry("notLetInDone", { name }) });
       controlRef.current?.clear();
@@ -273,7 +271,7 @@ export function SessionCheckIn({
         ) : null}
 
         {panel.kind === "notice" && panel.notPlaced ? (
-          <PlaceRefusal registered place="session">
+          <PlaceRefusal answer={panel} registered place="session">
             {panel.message}
           </PlaceRefusal>
         ) : panel.kind === "notice" ? (
@@ -352,11 +350,10 @@ export function SessionCheckIn({
           joinChoice={panel.ready.joinChoice}
           priceLabel={priceLabel}
           paymentMethods={paymentMethods}
-          defaultMethodId={lastMethodId}
           discount={discount}
           workbooks={workbooks}
           justRegistered={panel.ready.student.id === registeredId}
-          onSaved={(result, methodId) => saved(result, methodId, panel.ready.student.name)}
+          onSaved={(result) => saved(result, panel.ready.student.name)}
           onCancel={cancelConfirm}
         />
       ) : null}

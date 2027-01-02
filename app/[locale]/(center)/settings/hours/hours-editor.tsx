@@ -13,9 +13,9 @@ import {
   hoursOf,
   type HoursDraft,
 } from "@/app/[locale]/(center)/settings/hours/hours-fields";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { DraftNote } from "@/components/shared/draft-note";
-import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
@@ -125,7 +125,7 @@ function WeekEditor({ weekly }: { weekly: WeeklyHoursRow[] }) {
             </Button>
           </div>
 
-          {error ? <FormMessage>{error}</FormMessage> : null}
+          {error ? <AnswerMessage answer={failure}>{error}</AnswerMessage> : null}
 
           <ul className="@container flex flex-col divide-y divide-border">
             {HOURS_WEEK_ORDER.map((day) => {

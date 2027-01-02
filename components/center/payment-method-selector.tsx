@@ -12,7 +12,7 @@ export type PaymentMethodOption = { id: string; name: string };
 /**
  * Payment method selector (docs/04-design-system.md §5): icon + label
  * buttons in a row, selected state uses a brand-colored ring, the centre's
- * first method preselected. The options are the centre's own active
+ * first method preselected, every time (UP1: never the last one used). The options are the centre's own active
  * `CenterPaymentMethod` rows (R1) — the page reads them server-side, so a
  * deactivated method simply never appears here. This is client selection
  * state (unlike the Attendance control) because the method is chosen
@@ -23,23 +23,18 @@ export type PaymentMethodOption = { id: string; name: string };
 export function PaymentMethodSelector({
   methods,
   name = "paymentMethodId",
-  defaultMethodId,
   noneLabel,
   onSelect,
 }: {
   methods: PaymentMethodOption[];
   name?: string;
-  /** Preselect this method when it is still offered (R7: the last one used at the desk). */
-  defaultMethodId?: string | null;
   /** ADD8 — "Not paid" as a choice of its own (it posts nothing). Absent: a method is always chosen. */
   noneLabel?: string;
   /** Says what is chosen ("" = not paid), for a page that sends more than this one form. */
   onSelect?: (methodId: string) => void;
 }) {
   const t = useTranslations("Sessions.paymentMethod");
-  const [selected, setSelected] = useState<string>(
-    methods.find((method) => method.id === defaultMethodId)?.id ?? methods[0]?.id ?? "",
-  );
+  const [selected, setSelected] = useState<string>(methods[0]?.id ?? "");
 
   if (methods.length === 0 && !noneLabel) {
     return <p className="text-sm text-text-muted">{t("noneActive")}</p>;

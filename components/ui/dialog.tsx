@@ -119,6 +119,8 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
 function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
+      // UP1: a toast stands above a window's own buttons.
+      data-bottom-bar=""
       className={cn(
         // The device's safe area under the stacked buttons on a phone (DES).
         "flex flex-col gap-2 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end short:pt-2 short:pb-2",

@@ -12,7 +12,7 @@ import { openDialog } from "./support/ui";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 640;
 
-/** A pill from 640px, the menu below it. */
+/** A pill from 640px, the menu below it. `tab` is the tab's name as this person reads it (UP1: `joinPremium` until they have it). */
 async function openTab(page: Page, locale: AppLocale, tab: string) {
   const label = t(locale, "Account.tabs.label");
   if (isPhone(page)) {
@@ -70,7 +70,7 @@ test("something typed is asked about before a tab, and before Back", async ({ as
   await name.fill(`${before}x`);
 
   const stay = () => openDialog(page).getByRole("button", { name: msg("Account.tabs.stay"), exact: true });
-  await openTab(page, appLocale, "premium");
+  await openTab(page, appLocale, "joinPremium");
   await stay().click();
   await expect(name).toHaveValue(`${before}x`);
 

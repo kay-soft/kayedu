@@ -14,13 +14,14 @@ import { PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton } from "@/components/student-contact/contact-button";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { newestAnswer } from "@/lib/ui/answers";
 import { useKeepPlace } from "@/lib/ui/keep-place";
 
 /**
@@ -95,14 +96,15 @@ export function ClassRoster({
   useActionFeedback(blockState, { success: tToast("studentBlocked") });
   useActionFeedback(unblockState, { success: tToast("studentUnblocked") });
 
-  const error = removeState.error ?? blockState.error ?? unblockState.error;
+  const answer = newestAnswer(removeState, blockState, unblockState);
+  const error = answer.error;
   // BUG3 (note 8): removing, blocking and unblocking keep the place in the list.
   const rosterRef = useKeepPlace<HTMLUListElement>(roster.length, ROSTER_SEARCH_INPUT_ID);
   const blockedRef = useKeepPlace<HTMLUListElement>(blocked.length, ROSTER_SEARCH_INPUT_ID);
 
   return (
     <div className="@container flex flex-col gap-6">
-      {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
+      {error ? <AnswerMessage answer={answer}>{tErrors(error)}</AnswerMessage> : null}
 
       <div>
         <p className="mb-2 text-sm font-medium text-text-primary">

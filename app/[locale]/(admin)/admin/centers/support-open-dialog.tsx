@@ -7,7 +7,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { IDLE_ADMIN_ACTION_STATE } from "@/app/[locale]/(admin)/admin/centers/action-state";
 import { startSupportAction } from "@/app/[locale]/(admin)/admin/centers/support-actions";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
+import { FieldError } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -75,7 +76,7 @@ function SupportOpenDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="id" value={centerId} />
       <div className="flex flex-col gap-3">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-text-secondary">
           <li>{t("rules.owner")}</li>
           <li>{t("rules.money")}</li>

@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { enrollStudentAction } from "@/app/[locale]/(center)/classes/actions";
 import { useAskNumber } from "@/components/center/center-number";
 import { GradeWarningStep, useGradeChangedText } from "@/components/center/grade-warning-step";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SlotQuestionField, useSlotAnswer } from "@/components/shared/slot-question";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Label } from "@/components/ui/label";
@@ -124,11 +124,11 @@ export function EnrolForm({
       </div>
 
       {answer.error && !warning ? (
-        <FormMessage>
+        <AnswerMessage answer={answer}>
           {answer.error === "sessionFull" && answer.errorDate
             ? tErrors("sessionFull", { date: answer.errorDate })
             : tErrors(answer.error)}
-        </FormMessage>
+        </AnswerMessage>
       ) : null}
     </form>
   );

@@ -11,7 +11,7 @@ import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
 import { Field, FieldGrid } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
@@ -110,7 +110,7 @@ function EditDialog({ open, onOpenChange, contactId, name, contact }: EditProps 
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="contactId" value={contactId} />
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
         <ErrorSummary fieldErrors={errors} />
         <NamePairFields
           idPrefix={id}
@@ -170,7 +170,7 @@ export function DeleteOwnContactButton({ contactId, name, gone }: { contactId: s
         fields={{ locale, contactId }}
         disabled={pending}
       />
-      {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{errorText(state.error)}</AnswerMessage> : null}
     </>
   );
 }
@@ -181,7 +181,7 @@ export function DownloadOwnContactsButton() {
   const errorText = useErrorText();
   const locale = useLocale();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ key: string } | null>(null);
   return (
     <div className="flex flex-col gap-2">
       <SubmitButton
@@ -191,14 +191,15 @@ export function DownloadOwnContactsButton() {
         className="w-full sm:w-auto"
         onClick={async () => {
           setPending(true);
-          setError(await downloadExcel("/api/private-students-export", { locale }, "kayedu-my-students.xlsx"));
+          const error = await downloadExcel("/api/private-students-export", { locale }, "kayedu-my-students.xlsx");
+          setFailure(error ? { key: error } : null);
           setPending(false);
         }}
       >
         <Download className="size-4" aria-hidden />
         {t("button")}
       </SubmitButton>
-      <div aria-live="polite">{error ? <FormMessage>{errorText(error)}</FormMessage> : null}</div>
+      {failure ? <AnswerMessage answer={failure}>{errorText(failure.key)}</AnswerMessage> : null}
     </div>
   );
 }

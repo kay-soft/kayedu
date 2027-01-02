@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { previewAssistantCodeAction, redeemAssistantCodeAction } from "@/app/[locale]/account/assistant-actions";
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -82,6 +83,7 @@ export function JoinAssistantForm({
   const [dismissed, setDismissed] = useState<AssistantJoinState | null>(null);
   const [lastStep, setLastStep] = useState<"preview" | "redeem">("preview");
   const [preview, previewAction, previewPending] = useGuardedActionState(previewAssistantCodeAction, IDLE_ASSISTANT_JOIN_STATE);
+  useActionFeedback(preview, { error: (key) => tErrors(key) });
   const [redeem, redeemAction, redeemPending] = useGuardedActionState(redeemAssistantCodeAction, IDLE_ASSISTANT_JOIN_STATE);
   useActionFeedback(redeem, { success: (status) => (status === "joined" ? tToasts("assistantJoined") : null) });
 
@@ -187,8 +189,8 @@ export function JoinAssistantForm({
       }}
     >
       <input type="hidden" name="locale" value={locale} />
-      {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
-      {joined && mode === "account" ? <FormMessage tone="success">{t("joined")}</FormMessage> : null}
+      {error ? <AnswerMessage answer={lastStep === "redeem" ? redeem : preview}>{tErrors(error)}</AnswerMessage> : null}
+      {joined && mode === "account" ? <FormMessage tone="success" silent>{t("joined")}</FormMessage> : null}
 
       <Field id={id} label={t("codeLabel")} hint={t("codeHint")} error={fieldError}>
         <Input

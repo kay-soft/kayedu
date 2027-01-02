@@ -10,6 +10,7 @@ import {
   removeWorkspaceSlotAction,
   setWorkspaceClassActiveAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
 import { OwnScheduleNotice } from "@/components/shared/own-schedule-notice";
 import { SlotQuestionField } from "@/components/shared/slot-question";
@@ -19,7 +20,6 @@ import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -82,7 +82,7 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="classId" value={classId} />
       <SlotQuestionField question={question} />
-      {showBanner ? <FormMessage>{message(answer.error)}</FormMessage> : null}
+      {showBanner ? <AnswerMessage answer={answer}>{message(answer.error)}</AnswerMessage> : null}
       <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)] sm:items-start">
         <Field id="ws-slot-day" label={t("day")} error={message(errors.dayOfWeek)}>
           <Select
@@ -208,8 +208,9 @@ export function DeleteClassButton({ workspaceId, classId }: { workspaceId: strin
   const t = useTranslations("Workspaces.classes");
   const message = useWorkspaceMessage();
   const locale = useLocale();
+  const tToast = useTranslations("Toasts");
   const [state, formAction] = useGuardedActionState(deleteWorkspaceClassAction, IDLE_WORKSPACE_STATE);
-  useActionFeedback(state, { error: (key) => message(key) ?? null });
+  useActionFeedback(state, { redirected: () => tToast("classDeleted"), error: (key) => message(key) ?? null });
   return (
     <ConfirmAction
       label={t("delete")}

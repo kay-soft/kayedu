@@ -16,6 +16,19 @@ export type AccountTab = (typeof ACCOUNT_TABS)[number];
 export const EVERYONES_TABS: readonly AccountTab[] = ["profile", "security", "assistants", "premium", "app"];
 
 /**
+ * The two tabs that are an offer until the person has the thing (UP1, D-UP1-7):
+ * "Join as an assistant" and "Join as premium", then "Assistant roles" and
+ * "Premium". Only the name changes: the tab, its address and its anchor stay.
+ */
+export const OFFER_TABS = { assistants: "joinAssistants", premium: "joinPremium" } as const satisfies Partial<Record<AccountTab, string>>;
+export type OfferTab = keyof typeof OFFER_TABS;
+
+/** The message key of a tab's name for this person (`Account.tabs`). */
+export function accountTabLabel(tab: AccountTab, offers: readonly OfferTab[]): AccountTab | (typeof OFFER_TABS)[OfferTab] {
+  return (tab === "assistants" || tab === "premium") && offers.includes(tab) ? OFFER_TABS[tab] : tab;
+}
+
+/**
  * Every section of the page by its anchor, and the tab it stands in; with two,
  * the first one the person has. `/account#premium` is in notifications, messages
  * and bookmarks from before the tabs, so **an anchor is never renamed or dropped**:

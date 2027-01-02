@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { useTranslations } from "next-intl";
 
 import { FormMessage } from "@/components/shared/form-message";
+import { focusFirstError } from "@/lib/ui/first-error";
 
 /**
  * The error summary at the top of a multi-section form (DES, Phase 3;
@@ -26,10 +27,8 @@ export function ErrorSummary({ fieldErrors }: { fieldErrors?: Record<string, str
             type="button"
             className="min-h-11 rounded-sm font-medium underline underline-offset-2 focus-ring sm:min-h-0"
             onClick={() => {
-              ref.current
-                ?.closest("form")
-                ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-                ?.focus();
+              const form = ref.current?.closest("form");
+              if (form) focusFirstError(form);
             }}
           >
             {t("first")}

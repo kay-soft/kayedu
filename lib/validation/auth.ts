@@ -108,15 +108,9 @@ export const signUpSchema = z
       .max(64, "tooLong")
       .optional()
       .transform((value) => (value && value.length > 0 ? value : undefined)),
-    // GO1 (D-GO1-6): asked of a student only, yes or no — no birth date.
-    under15: z.enum(["yes", "no"]).optional(),
     ...signUpFields,
   })
-  .refine(passwordsMatch.check, passwordsMatch.params)
-  .refine((value) => value.signupIntent !== "STUDENT" || value.under15 !== undefined, {
-    path: ["under15"],
-    message: "under15Required",
-  });
+  .refine(passwordsMatch.check, passwordsMatch.params);
 
 /**
  * GO1 (D-GO1-5): "please agree again", once, when a new final version is

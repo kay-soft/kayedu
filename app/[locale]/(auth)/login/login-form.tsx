@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { signInAction, type AuthFormState } from "@/app/[locale]/(auth)/actions";
 import { Field } from "@/components/shared/field";
 import { CheckEmailNotice } from "@/components/shared/check-email-notice";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { PasswordField } from "@/components/shared/password-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
@@ -57,8 +57,6 @@ function LoginFormFields({
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-
       <Field
         id="email"
         label={t(phoneToo ? "fields.phoneOrEmail" : "fields.email")}
@@ -107,6 +105,7 @@ function LoginFormFields({
 
       <TurnstileField siteKey={turnstileKey} action="sign_in" resetOn={state} />
 
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <SubmitButton className="w-full" pending={pending}>
         {t("login.submit")}
       </SubmitButton>

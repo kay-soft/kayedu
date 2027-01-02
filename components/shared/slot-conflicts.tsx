@@ -149,6 +149,7 @@ export function SlotConflictNotice({
   return (
     <div
       role="status"
+      data-slot-conflicts=""
       className={cn(
         "flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg p-3 text-sm text-warning-fg",
         className,

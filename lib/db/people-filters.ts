@@ -37,21 +37,8 @@ export function statusWhere(status: ListStatus): { active?: boolean } {
   return { active: status === "active" };
 }
 
-/**
- * GO1 (D-GO1-7): "Consent missing" — a guardian's consent is needed here and not
- * received. The same rule as `guardianConsentState(row) === "missing"`
- * (lib/guardian-consent.ts; `check:people` holds the two together): staff's own
- * answer, else the student's at sign-up.
- */
-export const CONSENT_MISSING_WHERE = {
-  guardianConsentMethod: null,
-  OR: [{ guardianConsentNeeded: true }, { guardianConsentNeeded: null, user: { declaredUnder15: true } }],
-} satisfies Prisma.StudentProfileWhereInput;
-
 export function studentListFilterWhere(filters: {
   status: ListStatus;
-  /** GO1: only students whose guardian's consent is missing. */
-  consentMissing?: boolean;
   gradeId?: string | null;
   educationSystemId?: string | null;
   /** ADD7: the classes of one teacher, or one class. Both need the branch they are at. */
@@ -77,7 +64,6 @@ export function studentListFilterWhere(filters: {
     ...statusWhere(filters.status),
     ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
     ...(filters.educationSystemId ? { educationSystemId: filters.educationSystemId } : {}),
-    ...(filters.consentMissing ? CONSENT_MISSING_WHERE : {}),
     ...inPlace,
     ...(filters.privateOnly ? { privateAt: { not: null } } : {}),
   };

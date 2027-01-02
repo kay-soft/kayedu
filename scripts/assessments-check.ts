@@ -1681,11 +1681,11 @@ async function checkAttemptTablesAndStatics() {
   const parentFiles = walk(join(ROOT, "app", "[locale]", "(parent)"));
   const parentReaders = parentFiles.filter((file) => /assessment-attempts/.test(readSource(file)));
   // GO-FINAL, OLD -> NEW (approved by the founder, 25 Dec 2026): "no parent file declares a
-  // Server Action" -> "only consent-actions.ts does (GO1, D-GO1-9), and it names no assessment or attempt".
+  // Server Action" -> "only consent-actions.ts does (GO1, D-GO1-9)". UP1 deleted that file: none does, as before.
   const parentWriters = parentFiles.filter((file) => {
     const source = readSource(file);
     if (/\b(startAttempt|saveAnswer|attemptHeartbeat|submitAttempt|finaliseDueAttempts)\b|student\/assessments\/(actions|start-attempt|taker)/.test(source)) return true;
-    return /["']use server["']/.test(source) && !(file.endsWith("consent-actions.ts") && !/assessment|attempt/i.test(source));
+    return /["']use server["']/.test(source);
   });
   check(
     "AA12 (T50): a parent file reaches the attempts module only to read — the child's list, the read-only page, the reveal and the essays — and names no attempt writer, action or taker",

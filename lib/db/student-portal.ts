@@ -23,6 +23,7 @@ import {
   todayInTimezone,
   zonedDateTimeToUtc,
 } from "../scheduling.ts";
+import { calendarMonthRange, parseCalendarMonth } from "../calendar.ts";
 import { expectedAt, sessionStartsAt } from "../expected-at.ts";
 import { ACCESSIBLE_CENTER, LIVE_WORKSPACE, discoverableBy } from "./platform.ts";
 import { classPart, sessionPart, type RecordPart } from "./record-part.ts";
@@ -652,8 +653,15 @@ export function bookedCalendarEntries(
 
 // ── AA12 (T51): Now and Past — a session that has started is never lost ─────
 
-/** How many days back an enrolled session with no attendance row yet still shows under Past ("Not marked yet"). */
-export const UNMARKED_LOOKBACK_DAYS = 7;
+/**
+ * How many days back a schedule lists (UP1, D-UP1-6): what happened, and an
+ * enrolled session with no attendance row yet ("Not marked yet"). Everything
+ * before it is under "Earlier sessions", a month at a time (`studentEarlierSessions`).
+ */
+export const SCHEDULE_PAST_DAYS = 7;
+
+/** The first day a schedule lists; the day before it is "earlier". */
+export const schedulePastStart = (today: Date): Date => addDays(today, -SCHEDULE_PAST_DAYS);
 
 /** Where a session is in its own day: not started, running (start ≤ now < end), or over (past its end, or closed). */
 export type SessionPhase = "UPCOMING" | "LIVE" | "ENDED";
@@ -713,8 +721,8 @@ export type StartedScheduleEntry = {
  * - **upcoming**: the sessions they are expected at (`studentUpcomingSessions`)
  *   that have not started;
  * - **started**: everything that has started — each enrolled session from
- *   today (and, unmarked, up to `UNMARKED_LOOKBACK_DAYS` back) and every
- *   attendance row (`studentPastAttendance`, today's included) — with its
+ *   today, and every enrolled session and attendance row of the last
+ *   `SCHEDULE_PAST_DAYS` days (today's included; UP1) — with its
  *   status: Present / Late / Absent, or **Not marked yet** while nothing is
  *   recorded (or only a live session's "not arrived"). A live one is flagged
  *   for "Now". Never missing from both lists.
@@ -735,9 +743,9 @@ export async function studentScheduleAt(
   const known = { enrolments: await activeEnrolments(db, centerId, studentProfileId, part), centreZone };
   // Two bounded reads, so the lookback never eats into the upcoming list's 100 rows.
   const [recent, fromToday, history] = await Promise.all([
-    studentUpcomingSessions(db, centerId, studentProfileId, addDays(today, -UNMARKED_LOOKBACK_DAYS), { toDate: addDays(today, -1), known, part }),
+    studentUpcomingSessions(db, centerId, studentProfileId, schedulePastStart(today), { toDate: addDays(today, -1), known, part }),
     studentUpcomingSessions(db, centerId, studentProfileId, today, { known, part }),
-    studentPastAttendance(db, centerId, studentProfileId, addDays(today, 1), { part }),
+    studentPastAttendance(db, centerId, studentProfileId, addDays(today, 1), { fromDate: schedulePastStart(today), part }),
   ]);
   const enrolled = [...recent, ...fromToday];
   const rowBySession = new Map(history.map((row) => [row.sessionId, row]));
@@ -763,22 +771,112 @@ export async function studentScheduleAt(
   }
   for (const row of history) {
     if (started.has(row.sessionId)) continue;
-    // U2 — a moved original never shows; a cancelled one is never "attended".
-    if (row.session.rescheduledToId !== null || row.session.status === CANCELLED_STATUS) continue;
-    const phase = sessionPhase(row.session, centreZone, now);
-    // Checked in before the start: still Upcoming (an enrolled one is listed there already).
-    if (phase === "UPCOMING") continue;
-    started.set(row.sessionId, {
-      session: row.session,
-      attendeeId: row.id,
-      isDropIn: row.isDropIn,
-      status: scheduleStatus(row, row.session.closedAt !== null),
-      notLetIn: row.notLetIn,
-      live: phase === "LIVE",
-      payments: row.payments,
-    });
+    const entry = recordedEntry(row, centreZone, now);
+    if (entry) started.set(row.sessionId, entry);
   }
   return { upcoming, started: [...started.values()] };
+}
+
+/** One attendance row as a schedule shows it; null when it is not one to show. */
+function recordedEntry(
+  row: Awaited<ReturnType<typeof studentPastAttendance>>[number],
+  centreZone: string,
+  now: Date,
+): StartedScheduleEntry | null {
+  // U2 — a moved original never shows; a cancelled one is never "attended".
+  if (row.session.rescheduledToId !== null || row.session.status === CANCELLED_STATUS) return null;
+  const phase = sessionPhase(row.session, centreZone, now);
+  // Checked in before the start: still Upcoming (an enrolled one is listed there already).
+  if (phase === "UPCOMING") return null;
+  return {
+    session: row.session,
+    attendeeId: row.id,
+    isDropIn: row.isDropIn,
+    status: scheduleStatus(row, row.session.closedAt !== null),
+    notLetIn: row.notLetIn,
+    live: phase === "LIVE",
+    payments: row.payments,
+  };
+}
+
+export type EarlierSessionsRead = {
+  entries: StartedScheduleEntry[];
+  /** The nearest day with a session before what was asked for, and the nearest after it (still "earlier"). */
+  older: Date | null;
+  newer: Date | null;
+};
+
+/**
+ * UP1 (D-UP1-6): what this student did at one place before the days the schedule
+ * lists — the days asked for (a month, or the one day of the date filter), never
+ * reaching into those the schedule has. `null` asks only whether there is any.
+ * The attendance rows and their rules are the schedule's own, and `part` is a
+ * parent's, as everywhere.
+ */
+export async function studentEarlierSessions(
+  db: Db,
+  centerId: string,
+  studentProfileId: string,
+  centreZone: string,
+  now: Date,
+  days: { start: Date; end: Date } | null,
+  part?: RecordPart,
+): Promise<EarlierSessionsRead> {
+  const listedFrom = schedulePastStart(todayInTimezone(centreZone, now));
+  const nearest = (date: Prisma.DateTimeFilter, order: "asc" | "desc") =>
+    db.sessionAttendee
+      .findFirst({
+        where: scopedWhere(centerId, {
+          studentProfileId,
+          session: { date, status: { not: CANCELLED_STATUS }, ...NOT_MOVED_SESSION, AND: sessionPart(part) },
+          ...EXCLUDE_DROP_IN_NO_SHOWS,
+        }),
+        orderBy: { session: { date: order } },
+        select: { session: { select: { date: true } } },
+      })
+      .then((row) => row?.session.date ?? null);
+  if (!days) return { entries: [], older: await nearest({ lt: listedFrom }, "desc"), newer: null };
+
+  const after = addDays(days.end, 1);
+  const until = after < listedFrom ? after : listedFrom;
+  const [rows, older, newer] = await Promise.all([
+    days.start < until ? studentPastAttendance(db, centerId, studentProfileId, until, { fromDate: days.start, part }) : [],
+    nearest({ lt: days.start < listedFrom ? days.start : listedFrom }, "desc"),
+    after < listedFrom ? nearest({ gte: after, lt: listedFrom }, "asc") : null,
+  ]);
+  return { entries: rows.flatMap((row) => recordedEntry(row, centreZone, now) ?? []), older, newer };
+}
+
+/** A day typed in an address ("YYYY-MM-DD"), or null. */
+export function scheduleDay(raw: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  const day = new Date(`${raw}T00:00:00.000Z`);
+  return !Number.isNaN(day.getTime()) && dateKey(day) === raw ? day : null;
+}
+
+/**
+ * What a schedule page asks of the earlier days: the open month (`?earlier=`),
+ * or the one day of the date filter, which the page then shows under Past.
+ */
+export function earlierAsked(params: { earlier?: string; date?: string }, today: Date): { month: Date | null; days: { start: Date; end: Date } | null } {
+  if (params.date?.trim()) {
+    const day = scheduleDay(params.date.trim());
+    return { month: null, days: day ? { start: day, end: day } : null };
+  }
+  if (!params.earlier?.trim()) return { month: null, days: null };
+  const month = parseCalendarMonth(params.earlier, today);
+  return { month, days: calendarMonthRange(month) };
+}
+
+/** The same answer from several places: every row, and the nearest day of any of them. */
+export function joinEarlier(reads: readonly { older: Date | null; newer: Date | null }[]): { older: Date | null; newer: Date | null } {
+  const times = (key: "older" | "newer") => reads.flatMap((read) => read[key]?.getTime() ?? []);
+  const older = times("older");
+  const newer = times("newer");
+  return {
+    older: older.length > 0 ? new Date(Math.max(...older)) : null,
+    newer: newer.length > 0 ? new Date(Math.min(...newer)) : null,
+  };
 }
 
 /**

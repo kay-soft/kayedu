@@ -5,13 +5,13 @@ import { Globe } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { changeRevisionBookingAction } from "@/app/[locale]/(center)/sessions/actions";
-import { JoiningNotAllowed, JoiningReportNotice, useJoiningConfirmation } from "@/components/center/joining-change";
+import { JoiningNotAllowed, JoiningReportNotice, useJoiningConfirmation, useJoiningWords } from "@/components/center/joining-change";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Select } from "@/components/ui/select";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 
 type Mode = "INSTANT" | "APPROVAL" | "OFF";
@@ -55,6 +55,10 @@ function RevisionBookingDialog({
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
   const [state, send, pending] = useGuardedActionState(changeRevisionBookingAction, IDLE_SESSION_STATE);
+  const joiningWords = useJoiningWords();
+  useActionFeedback(state, {
+    success: (_status, answer) => [t("saved"), joiningWords(answer.joined)].filter(Boolean).join(" "),
+  });
   const joining = useJoiningConfirmation(state, send, pending);
   const [chosen, setChosen] = useState<Mode>(mode);
   const joiningError = state.error === "joiningNeedsConfirmation" || state.error === "joiningNotAllowed";
@@ -75,9 +79,8 @@ function RevisionBookingDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
       <div className="flex flex-col gap-3">
-        {state.error && !joiningError ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        {state.error && !joiningError ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <JoiningNotAllowed state={state} />
-        {state.status === "bookingChanged" ? <FormMessage tone="success">{t("saved")}</FormMessage> : null}
         <JoiningReportNotice report={state.joined} />
         <Field id="revision-booking-mode" label={t("field")}>
           <Select id="revision-booking-mode" name="bookingMode" value={chosen} onValueChange={(next) => setChosen(next as Mode)}>

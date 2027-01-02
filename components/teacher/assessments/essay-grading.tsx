@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { assistantGradeAttemptAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
 import { gradeAttemptAction } from "@/app/[locale]/(teacher)/teacher/assessments/grading-actions";
 import { DraftNote } from "@/components/shared/draft-note";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
@@ -81,15 +82,15 @@ function EssayGradingFormFields({
 
         {children}
 
-        <div className="sticky bottom-0 z-10 short:static -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div data-bottom-bar="" className="sticky bottom-0 z-10 short:static -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex min-w-0 flex-col" aria-live="polite">
             <span className="text-sm font-medium text-text-primary">
               {t(status === "GRADED" ? "barGraded" : "barPending")}
             </span>
             {state.error ? (
-              <FormMessage className="text-xs">
+              <AnswerMessage answer={state} className="text-xs">
                 {unmarked > 0 ? t("errors.unmarked", { count: unmarked, countText: formatNumber(unmarked, locale) }) : t(`errors.${state.error}`)}
-              </FormMessage>
+              </AnswerMessage>
             ) : null}
           </div>
           {disabled ? null : (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BadgePercent, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -15,14 +15,13 @@ import {
   useDiscountValueLabel,
   type SessionDiscountProp,
 } from "@/components/center/payment-discount-control";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
-import { notify } from "@/components/ui/toast";
 
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 
@@ -74,11 +73,9 @@ export function SessionDiscountButton({
     },
     IDLE_SESSION_STATE,
   );
-
-  useEffect(() => {
-    if (state.status === "discountSet") notify("success", t("toast.set"));
-    if (state.status === "discountCleared") notify("success", t("toast.cleared"));
-  }, [state, t]);
+  useActionFeedback(state, {
+    success: (status) => (status === "discountSet" ? t("toast.set") : status === "discountCleared" ? t("toast.cleared") : null),
+  });
 
   const initial: DiscountDraft = discount ? draftFromDiscount(discount, discount.reason) : EMPTY_DISCOUNT_DRAFT;
 
@@ -115,7 +112,7 @@ export function SessionDiscountButton({
         }
         footer={
           <DialogFooter className="shrink-0 flex-col-reverse">
-            {state.error ? <FormMessage className="sm:me-auto">{tErrors(state.error)}</FormMessage> : null}
+            {state.error ? <AnswerMessage answer={state} className="sm:me-auto">{tErrors(state.error)}</AnswerMessage> : null}
             {discount ? (
               <Button
                 type="submit"

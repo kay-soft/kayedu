@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { assistantSetExamSessionAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
 import { setExamSessionAction } from "@/app/[locale]/(teacher)/teacher/assessments/exam-session-actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -59,7 +59,7 @@ export function AttachExamForm({
         {/* Keyed by the list: after a move the chosen session has left it. */}
         <Select key={options.map((option) => option.value).join()} id={id} name={pick} defaultValue={options[0]?.value} options={options} />
       </div>
-      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
       <SubmitButton variant="outline" className="w-full sm:w-fit" pendingLabel={t("attaching")}>
         <Link2 className="size-4" aria-hidden />
         {t(moving ? "move" : "attach")}
@@ -100,7 +100,7 @@ export function DetachExam({
         action={action}
         fields={{ locale, centerId, assessmentId, intent: "detach", ...surfaceFields(surface) }}
       />
-      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state} className="text-xs">{tErrors(state.error)}</AnswerMessage> : null}
     </div>
   );
 }

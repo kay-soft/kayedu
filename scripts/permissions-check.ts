@@ -109,6 +109,7 @@ import { signatureCases } from "./lib/aa7-cases.ts";
 import { correctMethodPermissionCases } from "./lib/bug1b-cases.ts";
 import { ownerChangeCases } from "./lib/bug4-cases.ts";
 import { accountTabPageCases } from "./lib/bug9-cases.ts";
+import { accountOfferCases } from "./lib/up1-cases.ts";
 import { teacherAddsPermissionCases } from "./lib/bug5-cases.ts";
 import { premiumExamSourceCases } from "./lib/bug6-cases.ts";
 
@@ -362,6 +363,7 @@ async function main() {
   await ownerChangeCases(prisma, check);
   await teacherAddsPermissionCases(prisma, check);
   await accountTabPageCases(prisma, check);
+  await accountOfferCases(prisma, check);
 
   await checkProvisioningBaseline();
   checkBranchCreatePermission();

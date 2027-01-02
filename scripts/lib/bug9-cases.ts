@@ -273,7 +273,7 @@ export async function accountTabPageCases(prisma: PrismaClient, check: Check): P
     const [a, b] = [await w.place("a"), await w.place("b")];
     const student = await w.person("student", { intent: "STUDENT" });
     await w.studentAt(a, { userId: student.id });
-    const under15 = await w.person("young", { intent: "STUDENT", under15: true });
+    const unplaced = await w.person("young", { intent: "STUDENT" });
     const parent = await w.person("parent", { intent: "PARENT" });
     await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: student.id, source: "STUDENT_INVITE" } });
     const teacher = await w.staff(a, "TEACHER");
@@ -289,7 +289,7 @@ export async function accountTabPageCases(prisma: PrismaClient, check: Check): P
     const E = ["profile", "security", "assistants", "premium", "app"] as const;
     const people: { who: string; id: string; tabs: AccountTab[]; from?: string }[] = [
       { who: "student", id: student.id, tabs: [...E, "family", "study"], from: "student" },
-      { who: "student under 15", id: under15.id, tabs: [...E, "family", "study"] },
+      { who: "student with no place yet", id: unplaced.id, tabs: [...E, "family", "study"] },
       { who: "parent", id: parent.id, tabs: [...E, "family"], from: "parent" },
       { who: "teacher", id: teacher.id, tabs: [...E, "family", "teacher"], from: "teacher" },
       { who: "owner", id: owner.id, tabs: [...E, "family", "signature"], from: "hub" },
@@ -316,7 +316,7 @@ export async function accountTabPageCases(prisma: PrismaClient, check: Check): P
         return;
       }
       if (stopped.length > 0 || (MARK[tab] && !output.includes(`"id":"${MARK[tab]}"`)) || (tab === "profile" && !/AccountProfileForm/.test(output))) bad.shown.push(`${name}: ${stopped.join() || "empty"}`);
-      const listed = /"tabs":(\[[^\]]*\]),"active":"(\w+)"/.exec(output);
+      const listed = /"tabs":(\[[^\]]*\]),"offers":\[[^\]]*\],"active":"(\w+)"/.exec(output);
       const expected = ACCOUNT_TABS.filter((each) => person.tabs.includes(each));
       if (!listed || !sameJson(JSON.parse(listed[1]), expected) || listed[2] !== tab) bad.listed.push(`${name}: ${listed?.[1]}`);
       const others = Object.entries(MARK).filter(([other, anchor]) => other !== tab && output.includes(`"id":"${anchor}"`)).map(([other]) => other);
@@ -328,7 +328,7 @@ export async function accountTabPageCases(prisma: PrismaClient, check: Check): P
     check("BUG9: …and a page holds the open tab alone, nothing of another", bad.leaked.length === 0, bad.leaked.slice(0, 6).join(" | "));
 
     const joins = asked.map(({ person, tab, locale }, index) => ({ person, tab, locale, has: outputs[index].output.includes('"id":"private-classes"') })).filter(({ has, locale }) => has && locale === "en").map(({ person, tab }) => `${person.who}/${tab}`);
-    check("BUG9: Join a private class is a student's and a parent's still, each in one tab", sameJson(joins.sort(), ["parent/family", "student under 15/study", "student/study", "teacher who studies/study"]), joins.join(", "));
+    check("BUG9: Join a private class is a student's and a parent's still, each in one tab", sameJson(joins.sort(), ["parent/family", "student with no place yet/study", "student/study", "teacher who studies/study"]), joins.join(", "));
     check("BUG9: …no ?tab= and an unknown one", (() => {
       const [plain, unknown] = pageOutputs([undefined, { tab: "money" }].map((search): PageRequest => ({ file: "app/[locale]/account/page.tsx", userId: student.id, search })));
       return plain.stopped.length === 0 && plain.output.includes('"active":"profile"') && unknown.stopped.join().startsWith("redirect ");

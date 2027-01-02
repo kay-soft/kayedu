@@ -3,9 +3,9 @@
 import { useLocale, useTranslations } from "next-intl";
 
 import { setTeacherActiveAction } from "@/app/[locale]/(center)/teachers/actions";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Ltr } from "@/components/shared/ltr";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/lib/i18n/navigation";
@@ -122,7 +122,7 @@ export function TeacherRow({
 
       {state.error ? (
         <div className="col-span-2 tbl:w-full tbl:basis-full">
-          <FormMessage>{tErrors(state.error)}</FormMessage>
+          <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage>
         </div>
       ) : null}
     </li>

@@ -14,7 +14,7 @@ import { ParentCodeContent, type ParentCodeCopy } from "@/components/family/pare
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -143,7 +143,7 @@ export function ParentCodeDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       {workspaceId ? <input type="hidden" name="workspaceId" value={workspaceId} /> : null}
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
     </DialogShell>
   );
 }
@@ -221,7 +221,6 @@ export function RevokeParentLinkButton({
         <p className="text-sm font-semibold text-text-primary">{t("revokeTitle", { name: parentName })}</p>
         <p className="text-xs text-text-secondary">{t("revokeDescription")}</p>
       </div>
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       <Field
         id={reasonId}
         label={t("reason")}
@@ -230,6 +229,7 @@ export function RevokeParentLinkButton({
       >
         <Textarea id={reasonId} name="reason" rows={2} maxLength={500} required />
       </Field>
+      {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
       <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
         <Button type="button" variant="outline" onClick={() => setOpen(false)}>
           {t("keep")}

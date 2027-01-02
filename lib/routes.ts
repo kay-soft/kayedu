@@ -108,8 +108,6 @@ export const ROUTES = {
   /** ADD4 (D-ADD4): the report for the parent — one student, and a page for each student of a class (print group). */
   centerStudentReport: (id: string) => `/students/${id}/report`,
   centerClassReport: (id: string) => `/classes/${id}/report`,
-  // GO1 (D-GO1-8): the guardian consent form to sign, printed in either language.
-  centerStudentConsent: (id: string, language: "ar" | "en") => `/students/${id}/consent?lang=${language}`,
   // Classes, schedules & enrollment (M4).
   centerClasses: "/classes",
   centerClass: (id: string) => `/classes/${id}`,

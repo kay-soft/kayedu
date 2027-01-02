@@ -7,13 +7,14 @@ import {
   type InviteFormState,
 } from "@/app/[locale]/(center)/settings/staff/actions";
 import { CopyLinkField } from "@/components/shared/copy-link-field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { ROUTES } from "@/lib/routes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
@@ -36,7 +37,7 @@ function InviteLink({ token, branchName }: { token: string; branchName?: string 
   const href = `${origin}${path}`;
   return (
     <div className="flex flex-col gap-2">
-      <FormMessage tone="success">
+      <FormMessage tone="success" silent>
         {branchName ? t("inviteCreatedForBranch", { branch: branchName }) : t("inviteCreated")}
       </FormMessage>
       <CopyLinkField
@@ -72,6 +73,8 @@ function InviteFormFields({
     createInvitationAction,
     initialState,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(state, { success: () => tToast("invitationCreated") });
   useDraftSaved(state.token ? state : null);
 
   return (
@@ -79,8 +82,6 @@ function InviteFormFields({
       <form action={formAction} className="flex flex-col gap-4" noValidate>
         <DraftNote />
         <input type="hidden" name="locale" value={locale} />
-
-        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
           {branches.length > 1 ? (
@@ -135,6 +136,7 @@ function InviteFormFields({
           </div>
         </div>
 
+        {state.error ? <AnswerMessage answer={state}>{tErrors(state.error)}</AnswerMessage> : null}
         <SubmitButton className="w-full sm:w-auto sm:self-start">
           {t("sendInvite")}
         </SubmitButton>

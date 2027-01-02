@@ -6,13 +6,14 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { registerThroughLinkAction } from "@/app/[locale]/(auth)/join-link-actions";
 import { Field } from "@/components/shared/field";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Radio } from "@/components/ui/radio";
 import { Select } from "@/components/ui/select";
 import { ROUTES } from "@/lib/routes";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
 import { IDLE_JOIN_LINK_STATE } from "@/lib/validation/workspace-join-links";
 
@@ -43,13 +44,13 @@ export function JoinLinkForm({
   const tErrors = useTranslations("JoinLink.errors");
   const locale = useLocale();
   const [state, action] = useGuardedActionState(registerThroughLinkAction, IDLE_JOIN_LINK_STATE);
+  useActionFeedback(state, { success: (status) => t(`done.${status as NonNullable<typeof state.status>}`) });
   const [choice, setChoice] = useState<"enroll" | "oneSession">("enroll");
   const open = sessions.filter((session) => !session.booked);
-  // The outcome is said in place (a success panel, or the message above the button) — no toast as well.
 
   if (state.status) {
     return (
-      <div role="status" className="flex flex-col gap-3 rounded-xl border border-success/30 bg-success-bg p-4">
+      <div className="flex flex-col gap-3 rounded-xl border border-success/30 bg-success-bg p-4">
         <p className="flex items-start gap-2 text-sm font-medium text-success-fg">
           <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>{t(`done.${state.status}`)}</span>
@@ -116,7 +117,7 @@ export function JoinLinkForm({
           ) : null}
         </fieldset>
       )}
-      {state.error ? <FormMessage>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</FormMessage> : null}
+      {state.error ? <AnswerMessage answer={state}>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("failed")}</AnswerMessage> : null}
       <SubmitButton className="h-11 w-full" pendingLabel={t("registering")}>
         {kind === "class" && choice === "enroll" ? t("enroll") : t("registerButton")}
       </SubmitButton>

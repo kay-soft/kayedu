@@ -9,7 +9,7 @@ import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, tPattern, type AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, acceptTerms, e2ePhone, signUp, signUpProjectOnly, skipPhoneStep } from "./support/signup";
-import { SYSTEM_NAME, choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
+import { choose, dayFromToday, expectToast, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch, SYSTEM_NAME } from "./support/ui";
 
 /**
  * Journey 2 — the owner (SYS Part A): an organization with two branches, the
@@ -330,7 +330,7 @@ test("@write invite journey: a guest registers from the link with no intent card
 
     // Single use: the link now says it was accepted.
     await guest.goto(link);
-    await expect(guest.getByText(msg("Auth.errors.inviteAlreadyAccepted"))).toBeVisible();
+    await expect(guest.getByText(msg("Auth.errors.inviteAlreadyAccepted")).first()).toBeVisible();
   } finally {
     await guestContext.close();
   }
@@ -383,5 +383,6 @@ test("@write staff: invite a receptionist by email, then revoke the invitation",
   await pending.getByRole("button", { name: msg("Staff.revoke"), exact: true }).click();
   // DES: revoking asks first (the one behaviour change) — confirm it.
   await openDialog(page).getByRole("button", { name: msg("Staff.revoke"), exact: true }).click();
+  await expectToast(page, msg("Staff.toast.invitationRevoked"));
   await expect(page.getByText(email)).toHaveCount(0);
 });

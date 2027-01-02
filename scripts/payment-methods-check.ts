@@ -31,6 +31,7 @@ import {
 import { createCenterWithSettings } from "../lib/db/platform.ts";
 import { moneyOutMethodCases } from "./lib/bug1-cases.ts";
 import { correctMoneyOutCases } from "./lib/bug1b-cases.ts";
+import { methodOrderCases } from "./lib/up1-cases.ts";
 import {
   attendanceStatus,
   receptionCheckInSchema,
@@ -401,6 +402,7 @@ async function main() {
   // BUG1 — refunds, expenses and workbook payouts.
   await moneyOutMethodCases(prisma, check);
   await correctMoneyOutCases(prisma, check);
+  await methodOrderCases(prisma, check);
 }
 
 main()

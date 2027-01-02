@@ -33,6 +33,7 @@ import {
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
 import { PrivateStudentBadge } from "@/components/center/private-student";
 import { ContactButton } from "@/components/student-contact/contact-button";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { MethodCorrections } from "@/components/shared/method-corrections";
@@ -59,12 +60,11 @@ import { formatMoney, formatNumber } from "@/lib/format";
 import type { CorrectableRow, RowMethod } from "@/lib/method-correction";
 import { ROUTES } from "@/lib/routes";
 import { groupPurchases } from "@/lib/session-receipt";
-import { defaultPayoutMethodId } from "@/lib/validation/paid-with";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { MutationIdField } from "@/components/shared/mutation-id-field";
-import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { usePulseOnChange } from "@/lib/ui/use-pulse-on-change";
 import { matchesPerson } from "@/lib/search";
@@ -347,6 +347,8 @@ function AttendeeRow({
     },
     IDLE_SESSION_STATE,
   );
+  const tToast = useTranslations("Toasts");
+  useActionFeedback(attendanceState, { success: () => tToast("attendanceSaved") });
   const requestCheckIn = useRequestCheckIn();
   const [recordOpen, setRecordOpen] = useState(false);
   const [paymentState, paymentFormAction, paymentPending] = useGuardedActionState(
@@ -357,6 +359,9 @@ function AttendeeRow({
     },
     IDLE_SESSION_STATE,
   );
+  useActionFeedback(paymentState, {
+    success: (_status, answer) => [tToast("paymentRecorded"), workbookText(answer).sold].filter(Boolean).join(" "),
+  });
   // Y11 — the session's discount changed since the page loaded: fetch the current one.
   const router = useRouter();
   useEffect(() => {
@@ -373,6 +378,7 @@ function AttendeeRow({
     },
     IDLE_SESSION_STATE,
   );
+  useActionFeedback(voidState, { success: () => tToast("paymentVoided") });
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundState, refundFormAction, refundPending] = useGuardedActionState(
     async (previous: SessionActionState, formData: FormData) => {
@@ -382,6 +388,7 @@ function AttendeeRow({
     },
     IDLE_SESSION_STATE,
   );
+  useActionFeedback(refundState, { success: () => tToast("paymentRefunded") });
 
   // BUG1B — the row's payment and its workbook sales whose method can be changed, closed session or not.
   const changeable = [
@@ -658,7 +665,7 @@ function AttendeeRow({
         <p className="text-xs text-text-muted">{t("paidAbsentNote")}</p>
       ) : null}
       {attendanceState.error && !absentConfirmOpen ? (
-        <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
+        <AnswerMessage answer={attendanceState}>{tErrors(attendanceState.error)}</AnswerMessage>
       ) : null}
 
       {paymentWorkbooks.outOfStock.map((line) => (
@@ -725,7 +732,7 @@ function AttendeeRow({
                   <FormMessage>{tErrors(attendanceState.fieldErrors.reason)}</FormMessage>
                 ) : null}
                 {attendanceState.error ? (
-                  <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
+                  <AnswerMessage answer={attendanceState}>{tErrors(attendanceState.error)}</AnswerMessage>
                 ) : null}
               </DialogBody>
               <DialogFooter className="flex-col-reverse">
@@ -768,7 +775,7 @@ function AttendeeRow({
                 idPrefix={`roster-${row.studentProfileId}`}
               />
             ) : null}
-            {paymentState.error ? <FormMessage>{tErrors(paymentState.error)}</FormMessage> : null}
+            {paymentState.error ? <AnswerMessage answer={paymentState}>{tErrors(paymentState.error)}</AnswerMessage> : null}
           </div>
         </DialogShell>
       ) : null}
@@ -802,7 +809,7 @@ function AttendeeRow({
               aria-label={t("voidReasonPlaceholder")}
               placeholder={t("voidReasonPlaceholder")}
             />
-            {voidState.error ? <FormMessage>{tErrors(voidState.error)}</FormMessage> : null}
+            {voidState.error ? <AnswerMessage answer={voidState}>{tErrors(voidState.error)}</AnswerMessage> : null}
           </div>
         </DialogShell>
       ) : null}
@@ -835,11 +842,11 @@ function AttendeeRow({
               placeholder={t("refundReasonPlaceholder")}
             />
             <p className="mt-1 text-xs font-medium text-text-secondary">{tPaidWith("refundLabel")}</p>
-            <PaymentMethodSelector methods={paymentMethods} defaultMethodId={defaultPayoutMethodId(paymentMethods)} />
+            <PaymentMethodSelector methods={paymentMethods} />
             {refundState.fieldErrors?.paymentMethodId ? (
               <FormMessage>{tErrors(refundState.fieldErrors.paymentMethodId)}</FormMessage>
             ) : null}
-            {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}
+            {refundState.error ? <AnswerMessage answer={refundState}>{tErrors(refundState.error)}</AnswerMessage> : null}
           </div>
         </DialogShell>
       ) : null}

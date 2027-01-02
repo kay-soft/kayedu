@@ -1,8 +1,7 @@
 /**
  * **The company's facts and the version of the legal pages (GO1, D-GO1-3).**
  * The one place they are typed: `/terms`, `/privacy`, the sign-up box, the
- * "please agree again" page and the printed guardian consent form all read
- * them from here.
+ * "please agree again" page all read them from here.
  *
  * - **A fact nobody has given us is `null`**, and the pages show "To be
  *   completed". Never type a guess here: these are statements about a company.

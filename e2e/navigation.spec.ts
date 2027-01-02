@@ -85,6 +85,8 @@ async function dismissRatingPopup(page: Page, locale: AppLocale) {
 
 for (const role of ROLES) {
   test(`${role.account}: lands home, sees exactly its nav, and every item opens`, async ({ as, appLocale, problems }) => {
+    // UP1 (D-UP1-8): the Owner's menu is the longest; over a slow connection every item needs up to 6 minutes.
+    if (role.account === "owner") test.setTimeout(6 * 60_000);
     const page = await as(role.account);
     await enterAs(page, appLocale, role.picksBranch, role.entry);
     await expect(page).toHaveURL(new RegExp(`/${appLocale}${role.home}$`));

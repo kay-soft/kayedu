@@ -19,6 +19,7 @@ import {
   useHoursText,
   type HoursDraft,
 } from "@/app/[locale]/(center)/settings/hours/hours-fields";
+import { AnswerMessage } from "@/components/shared/answer-message";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Field } from "@/components/shared/field";
@@ -71,7 +72,7 @@ function useHoursSave(question = "") {
   }
 
   const dialog = <OutsideSessionsDialog outside={ask?.outside ?? null} pending={pending} onClose={() => setAsk(null)} onConfirm={() => ask?.again()} />;
-  return { run, error, setError, pending, dialog };
+  return { run, failure, error, setError, pending, dialog };
 }
 
 /**
@@ -148,7 +149,7 @@ function DayText({ day, muted }: { day: SpecialDay; muted?: boolean }) {
 function SpecialDayRow({ day, today, marked }: { day: SpecialDay; today: string; marked: ReadonlyMap<string, string> }) {
   const t = useTranslations("Settings.hours");
   const locale = useLocale();
-  const { run, error, pending, dialog } = useHoursSave();
+  const { run, failure, error, pending, dialog } = useHoursSave();
   const [deleting, setDeleting] = useState(false);
   const date = formatDay(dayOf(day.date), locale);
   const payload = (confirmed: boolean) => ({ locale: locale as "ar" | "en", confirmed, id: day.id });
@@ -189,7 +190,7 @@ function SpecialDayRow({ day, today, marked }: { day: SpecialDay; today: string;
           </Button>
         </div>
       </div>
-      {error ? <FormMessage>{error}</FormMessage> : null}
+      {error ? <AnswerMessage answer={failure}>{error}</AnswerMessage> : null}
       <DialogShell
         open={deleting}
         onOpenChange={setDeleting}
@@ -253,7 +254,7 @@ function SpecialDaysDialog({
   }, [range]);
   const dates = !day && pick === "range" ? inRange : days;
   const hoursError = dayHoursError(hoursOf(hours));
-  const { run, error, setError, pending, dialog } = useHoursSave(slotQuestion({ dates, hours: hoursOf(hours) }));
+  const { run, failure, error, setError, pending, dialog } = useHoursSave(slotQuestion({ dates, hours: hoursOf(hours) }));
   const replaced = dates.filter((date) => marked.has(date) && date !== day?.date).length;
 
   function submit() {
@@ -291,7 +292,7 @@ function SpecialDaysDialog({
         }}
       >
         <div className="@container flex flex-col gap-4">
-          {error ? <FormMessage>{error}</FormMessage> : null}
+          {error ? <AnswerMessage answer={failure}>{error}</AnswerMessage> : null}
           <div className="grid items-start gap-4 @xl:grid-cols-[auto_minmax(0,1fr)]">
             <div className="flex flex-col gap-2">
               {day ? null : (
