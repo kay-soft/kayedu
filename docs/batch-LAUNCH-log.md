@@ -221,6 +221,6 @@ D-TIDY-1 to 5, in `docs/00` §5.1. In short: old logs are read from git; comment
 
 ### For you
 
-1. **`README.md` is still the one of an empty Next.js project.** It is the first page people see on GitHub. It is used, so I left it. Ten lines about KayEdu would be better: say if you want them.
-2. **Backlog 101 waits for your yes:** the old invitation and share-code functions, about a month after the release.
+1. **`README.md`: answered and done** (2 January 2027). It was the one of an empty Next.js project. Now it says what KayEdu is, how to run it, and which document to read.
+2. **Backlog 101: approved by the founder** (2 January 2027). The old invitation and share-code functions go in a small prompt, not before about 29 January 2027.
 3. **Nothing on the site changed.** There is nothing to check by hand, except to read `docs/14` §2, step 6, before Kamal starts at Meta.

@@ -971,9 +971,9 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 - `skipSessionRating` (`lib/db/ratings.ts`): rating has no Skip since Y1.
 - `searchOwnSessionStudentsTypeAheadAction` (`app/[locale]/(teacher)/teacher/sessions/actions.ts`): no page has called it since Z9.
 
-**Why deferred.** Invitations and codes that were already sent must work: a code lives 7 days, an invitation waits until it is answered. The founder was asked at BUG8 ("Needs your approval", number 5); the answer is still open.
+**Why deferred.** Invitations and codes that were already sent must work: a code lives 7 days, an invitation waits until it is answered. **Approved by the founder on 2 January 2027**, to be done about a month after the release. BUG8 reached `main` on 29 December 2026, so not before about 29 January 2027.
 
-**Depends on.** The founder's yes, and about a month after the release. Count the invitations still waiting first; the card and the page go only when there are none. The seed (`w-world.ts`), `check:workspaces`, `check:assistants`, `check:security`, `check:ratings`, `bug8-cases.ts` and `e2e/workspaces.spec.ts` use these functions to make old rows, so they change in the same prompt. Some of those lines protect permissions, so they need an OLD -> NEW.
+**Depends on.** That date, and a prompt of its own. Count the invitations still waiting first; the card and the page go only when there are none. The seed (`w-world.ts`), `check:workspaces`, `check:assistants`, `check:security`, `check:ratings`, `bug8-cases.ts` and `e2e/workspaces.spec.ts` use these functions to make old rows, so they change in the same prompt. Some of those lines protect permissions, so they need an OLD -> NEW.
 
 ---
 
