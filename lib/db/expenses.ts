@@ -18,7 +18,7 @@ export type ExpenseInput = {
   note: string | null;
   /** BUG1 (D-BUG1-1): how it was paid. The form always sends one; absent (a gate's older fixture) = "Not recorded". */
   paymentMethodId?: string | null;
-  /** The number of the form this expense comes from (docs/10 §5.7). */
+  /** The number of the form this expense comes from (D-OF-FIX1). */
   mutationId: string;
 };
 

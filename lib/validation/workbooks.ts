@@ -353,7 +353,7 @@ export type WorkbookPurchaseRefusal = "invalidQuantity" | "priceChanged" | "tooM
  * empty list (a check-in without a workbook, exactly as before Y14). The
  * server re-checks every one under the workbook's lock
  * (lib/db/session-workbooks.ts). With them comes the form's own number
- * (docs/10 §5.7): ticked workbooks without one are refused (`formOutdated`).
+ * (D-OF-FIX1): ticked workbooks without one are refused (`formOutdated`).
  */
 export function workbookPurchasesFrom(
   formData: FormData,

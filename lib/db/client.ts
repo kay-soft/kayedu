@@ -5,7 +5,7 @@ import { PrismaClient } from "@prisma/client";
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 /**
- * Dev-only DB timing (docs/08 §4.6.2). `KAYEDU_DB_STATS=1` on a development
+ * Dev-only DB timing (docs/02 §14). `KAYEDU_DB_STATS=1` on a development
  * server prints one `[kayedu:db] <ms>ms <sql>` line per statement and, once
  * the database has been quiet for a moment (a request's last query), one
  * `[kayedu:db] request: …` summary — logical queries, raw statements (the
@@ -53,7 +53,7 @@ function createClient(): PrismaClient {
     log:
       development
         ? // `KAYEDU_QUERY_LOG=1` (dev only) prints every statement — what
-          // `npm run perf:queries` counts per page request (SYS, docs/08).
+          // `npm run perf:queries` counts per page request (SYS).
           process.env.KAYEDU_QUERY_LOG === "1"
           ? ["query", "warn", "error"]
           : ["warn", "error"]

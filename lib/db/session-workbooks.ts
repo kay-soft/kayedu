@@ -426,7 +426,7 @@ export class SessionWorkbookRefusal extends Error {
  * lock them in the same order. A workbook short of copies is skipped and
  * reported (`outOfStock`); every other refusal throws `SessionWorkbookRefusal`.
  *
- * **One form, one sale (docs/10 §5.7).** With a `mutationId` — every Server
+ * **One form, one sale (D-OF-FIX1).** With a `mutationId` — every Server
  * Action passes the form's — the same form sent again gets the outcome it
  * already had, before any check here (the session may have closed since), and
  * nothing is written. A form that sold nothing (every ticked workbook had run

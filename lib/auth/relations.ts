@@ -87,7 +87,7 @@ export async function resolveCenterRelations(
 ): Promise<CenterRelation[]> {
   // Student profiles depend only on the user, not on the memberships, so that
   // read starts now and runs alongside the memberships (and their centre join)
-  // instead of after them — one fewer serial round trip (docs/08 §4.6.2).
+  // instead of after them — one fewer serial round trip (docs/02 §14).
   const studentProfilesPromise = prisma.studentProfile.findMany({
     where: {
       userId,

@@ -4,7 +4,7 @@ import type { TestOptions } from "./e2e/support/fixtures";
 import { assertSafeToWrite, loadEnv } from "./scripts/lib/env";
 
 /**
- * The end-to-end smoke suite (SYS, docs/02 §15, docs/08). `npm run e2e`
+ * The end-to-end smoke suite (SYS, docs/02 §15). `npm run e2e`
  * runs it headless against the LOCAL dev server and a seeded database
  * (`npm run db:seed`), signing in as the seed accounts of
  * `docs/dev-accounts.md` with `SEED_PASSWORD` / `SEED_ADMIN_PASSWORD` from

@@ -249,7 +249,7 @@ async function buildContext(
   // experience loads nothing either: it grants nothing (SEC-09).
   //
   // The settings row and the grants are independent reads, so they go out
-  // together — one round trip, not two (docs/08 §4.6.2).
+  // together — one round trip, not two (docs/02 §14).
   const [settings, grants, locale] = await Promise.all([
     prisma.centerSettings.findUnique({ where: { centerId: relation.center.id } }),
     role === "STUDENT" || experienceDenied

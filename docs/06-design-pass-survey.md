@@ -221,7 +221,7 @@ Section header under the settings layout's `PageHeader`; consistent. No change. 
 Consistent (`EntityManager`). **R10a:** its list header uses `ListHeader` via the manager. **T1:** the manager's rows are the shared settings-list layout (04 §14.8) — Status in its own column, the Actions header over its buttons.
 
 ### `app/[locale]/(center)/settings/hours/page.tsx`
-AA14 (U2): the week's opening hours and the special days. Added to this survey at UI1, which looked at it for the first time (`docs/batch-UI-log.md`).
+AA14 (U2): the week's opening hours and the special days. Added to this survey at UI1, which looked at it for the first time (the UI-batch log).
 
 ### `app/[locale]/(center)/settings/export/page.tsx` (Data export)
 **GO4:** new, the Owner's only and never in support mode. Two cards: the form first — an optional From / To for the file's totals sheet, the password, one Download button (full width on a phone, and it says so while the file is being written) — then what the file holds and what it leaves out. A wrong password is said on its field; every other answer above the button. Same at 375 and 1366, both languages, both themes. docs/04 §23.
@@ -788,7 +788,7 @@ Carried its own copy of the locale switch. **R10a:** `LocaleToggle`.
 
 ## Y23 — the density sweep and the logo (D-Y23)
 
-Every page was read against the Y4 density rules (docs/04 §15) and the brand placements (§16). The pages **touched**, and what changed; every other `page.tsx` in this file was swept and left as it is — the per-page disposition is in `docs/batch-Y-log.md`, Y23.
+Every page was read against the Y4 density rules (docs/04 §15) and the brand placements (§16). The pages **touched**, and what changed; every other `page.tsx` in this file was swept and left as it is — the per-page disposition is in the Y-batch log, Y23.
 
 - **Every page inside an experience shell** — the sidebar brand row is KayEdu's logo where there is no branch (teacher with All branches, student, parent, assistant, admin) and the branch's own logo with "Powered by KayEdu" at the foot where there is one; the hub's app bar carries the logo (`components/shell/app-shell.tsx`, `hub-shell.tsx`).
 - **Every `(auth)` and `(restricted)` page** — `AuthFrame` draws the logo (panel from `lg`, header below it); the page bodies are unchanged.
@@ -805,7 +805,7 @@ Every page was read against the Y4 density rules (docs/04 §15) and the brand pl
 
 ## Z15 — pages that still did not fit or wasted space (D-Z15)
 
-Checked with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % zoom (a 1024 px viewport) / 1366 / 1440 / 1920, English and Arabic), unlike Y4 and Y23, which were read statically. The method and the page-by-page before / after are in `docs/batch-Z-log.md` (Z15); the rules are in `docs/04` §15 "The Z15 pass".
+Checked with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % zoom (a 1024 px viewport) / 1366 / 1440 / 1920, English and Arabic), unlike Y4 and Y23, which were read statically. The method and the page-by-page before / after are in the Z-batch log (Z15); the rules are in `docs/04` §15 "The Z15 pass".
 
 - **`(center)/classes/[id]`** — before: the side column was `sticky` with a viewport-height cap, so its cards were compressed and **clipped** (Key facts lost its Seats / Price rows, Sessions its period) and the roster, in the wide column, left the right third blank. After: no sticky column; Weekly schedule and the cover (picture beside its upload form) in the wide column, Key facts and Sessions in the narrow one, the roster **full width** under both as 1 / 2 / 3 cards by the card's own width. Every card whole at 1280, 1366, 1440, 1920, 125 % zoom and 375.
 - **`(center)/sessions/[id]`** — before: one tall row per student in a two-thirds column, the receipt squeezed into the narrow one ("Clos/ed"), a 1,000 px blank column beside a long roster. After: the roster is a card grid in the layout's full-width `top` row (1 / 2 / 3 columns), with **Find on this roster**; the receipt takes the wide column, the Session facts and workbooks the narrow one.
@@ -822,7 +822,7 @@ Checked with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % z
 
 ## Z16 — the building blocks: motion, the UX laws and phones (D-Z16)
 
-Shared components and tokens only (docs/04 §17); every page inherits them. Captured before and after with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % (1024) / 1440 / 1920, English and Arabic; the page list and what changed are in `docs/batch-Z-log.md`, Z16).
+Shared components and tokens only (docs/04 §17); every page inherits them. Captured before and after with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % (1024) / 1440 / 1920, English and Arabic; the page list and what changed are in the Z-batch log, Z16).
 
 - **Every page** — buttons press and spring back; dialogs and sheets come up from the bottom on a phone; popovers, selects, comboboxes open from their anchor; toasts arrive on an arc; spinners only after 300ms; cards 12px and card titles 14px on a phone; section headings 16px on a phone; one elevation scale. Nothing moves under reduced motion.
 - **`(public)/explore/page.tsx`** and **`(student)/student/discover/page.tsx`** — the class and revision filters are one **Filters · n** button on a phone, opening a bottom sheet (four full-width selects had filled the first 375px screen); inline from `md` as before. The pages pass the filters their count and reset link.
@@ -833,7 +833,7 @@ Shared components and tokens only (docs/04 §17); every page inherits them. Capt
 
 ## Z17 — the page sweep: every page on the Z16 building blocks (D-Z17)
 
-Every `page.tsx` read against docs/04 §17 and checked with headless screenshots on staging — the pages changed before and after at 375 / 1280 / 1920 in English and Arabic, the rest at 375 and 1440 (the method, the full page list and the before / after are in `docs/batch-Z-log.md`, Z17; the rules in docs/04 §17.7). Pages **touched**:
+Every `page.tsx` read against docs/04 §17 and checked with headless screenshots on staging — the pages changed before and after at 375 / 1280 / 1920 in English and Arabic, the rest at 375 and 1440 (the method, the full page list and the before / after are in the Z-batch log, Z17; the rules in docs/04 §17.7). Pages **touched**:
 
 - **`(center)/reception`** — the newest Recent check-in pulses once when a check-in lands (`NewestPulseList`); the session check-in's "Looking…" line waits with `Spinner`. Nothing else on the desk moved.
 - **`(center)/sessions`** — the four selects and Show moved behind **Filters · n** on a phone, the date in view at every width; **New session** in the phone's bottom bar; the KPI row two up on a phone; the list's column headings line up with their columns again (they read a constant from a client module and lost their widths).
@@ -858,7 +858,7 @@ Every `page.tsx` read against docs/04 §17 and checked with headless screenshots
 
 ## UI1 — every page, every screen size (D-UI1)
 
-Every `page.tsx` opened from a production build at fifteen sizes, 360 to 3840, in English and Arabic; the rules are in docs/04 §19, and each page's result is in `docs/batch-UI-log.md`, "Every page". What changed, by page (the shared parts behind most of it — `content-shell`, `PageHeader`, `ListTable`, `RowActions`, `StatCard`, the dialogs — are in docs/04 §19):
+Every `page.tsx` opened from a production build at fifteen sizes, 360 to 3840, in English and Arabic; the rules are in docs/04 §19, and each page's result is in the UI-batch log, "Every page". What changed, by page (the shared parts behind most of it — `content-shell`, `PageHeader`, `ListTable`, `RowActions`, `StatCard`, the dialogs — are in docs/04 §19):
 
 - **`(center)/reception`** — All sessions is not on a phone (the menu has it), so the search starts higher; the student's own class comes first in the check-in list; the attending banner is solid. Four session cards across from 1920, five from 2400.
 - **`(center)/sessions`**, **`students`**, **`teachers`**, **`classes`**, **`workbooks`**, **`codes`**, **`expenses`**, **`(admin)/admin/users`**, **`billing`**, **`audit`**, **`limits`** and every Settings list — a table list follows its own width: cards, two columns of cards, then the table. Names are never cut; Deactivate is a quiet button.

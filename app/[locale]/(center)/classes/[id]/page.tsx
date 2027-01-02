@@ -93,7 +93,7 @@ export default async function ClassDetailPage({
 
   // Every read below is keyed by the URL id and the centre, none by the class
   // row itself except the teacher — so they go out together with the class
-  // lookup instead of after it (docs/08 §4.6.2). A class id from another
+  // lookup instead of after it (docs/02 §14). A class id from another
   // centre still resolves to "not found": the scoped helper returns null and
   // the other results are simply dropped.
   const classGroupPromise = db.classGroups.findDetailById(id);

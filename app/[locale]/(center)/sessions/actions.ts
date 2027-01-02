@@ -813,7 +813,7 @@ export async function recordPaymentAction(
   const result = done.recorded;
   if (!result.ok) {
     if (result.error !== "alreadyPaid" || purchases.length === 0) return { error: result.error };
-    // This very form paid and sold, and its answer was lost: this is that answer (docs/10 §5.7).
+    // This very form paid and sold, and its answer was lost: this is that answer (D-OF-FIX1).
     const earlier = await earlierSalesOfAttendee(prisma, {
       centerId: ctx.center.id,
       mutationId,

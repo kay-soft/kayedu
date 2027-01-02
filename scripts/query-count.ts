@@ -1,6 +1,6 @@
 /**
  * `npm run perf:queries` (SYS) — how many SQL statements each hot page issues
- * per request, to find N+1 loaders (docs/08-system-audit.md "Performance").
+ * per request, to find N+1 loaders (docs/02 §14).
  *
  * Starts its own `next dev` with `KAYEDU_QUERY_LOG=1` (Prisma then prints
  * every statement as `prisma:query …`), signs nothing in itself — it reuses

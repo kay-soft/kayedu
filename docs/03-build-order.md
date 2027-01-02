@@ -2,6 +2,8 @@
 
 > Turns "huge project" into an ordered sequence of buildable milestones. Each milestone is a set of Claude Code sessions with a clear **done** definition. Build the **single-center daily loop first** (that's the value a center pays for); portability and portals follow. Don't jump ahead — later milestones assume earlier ones are solid.
 
+**Old prompts and logs.** "The Y-batch log", "the GO-batch prompts", "the SYS audit" and the like were files in `docs/`. They were deleted at TIDY (2 January 2027), and each is still in git: `docs/batch-LAUNCH-log.md`, section TIDY, has the names and the command.
+
 **Legend:** each milestone lists **Goal**, **Build**, **Done when** (its acceptance gate).
 
 **Gate policy (DEPLOY-1; CLAUDE.md working rule 8).** The "Gates" and "Done when" lines below name the gates a milestone must satisfy; they are not a per-change checklist. After an ordinary change run the gates for the touched area plus `tsc` and `eslint`. The full `npm run check:all` and `npm run e2e` run only when asked, or before a deployment — and then only against a staging database. Gates that write data, and `e2e`, never run against the shared dev project as routine verification.
@@ -400,7 +402,7 @@ Every Critical and High was re-confirmed by the lead with `file:line` evidence.
 **Gates:** `npm run check:security` (SEC-25/26/32/49/52/61/71/75 and the SEC-2c gate-infrastructure assertions added), `npm run check:all`, `npm run gates:users`, plus every existing gate.
 
 ## SYS — Whole-system workflow & architecture investigation + end-to-end smoke suite (delivered)
-**Goal:** trace every role's journey through the real code and prove it in a headless browser; audit layering, single owners, raw SQL, transactions, errors, performance, dead code and docs drift; get the codebase deployment-ready for Vercel with a swappable storage seam — and fix what is clearly a bug on the way. The report is `08-system-audit.md`.
+**Goal:** trace every role's journey through the real code and prove it in a headless browser; audit layering, single owners, raw SQL, transactions, errors, performance, dead code and docs drift; get the codebase deployment-ready for Vercel with a swappable storage seam — and fix what is clearly a bug on the way. The report is the SYS audit.
 **Decisions applied (user-confirmed):** (1) **a class price edit reprices its open sessions** — sessions dated today or later, not closed, not cancelled, holding no payment, take the new price; a session with any payment keeps its own; recorded payments never change; audited with the counts (`00` §5.1). The class cut needed no change (a payment reads it at payment time). (2) **SEC-62 option (a)** — the visibility-window floor moves into `lib/db/scoped.ts` beside `centerId`, with `scopedIgnoringVisibilityWindow(ctx, reason)` as the one opt-out. (3) Dependency majors (prisma 7, eslint 10, typescript 7, @types/node 26) deliberately **not** upgraded. (4) CLAUDE.md rule 1 amended: browser testing only when a milestone prompt enables it, headless, with playwright-cli or `@playwright/test` — this milestone enables it.
 **Build:**
 - **Price decision** — `repriceClassSessions` inside `updateClassWithSessions`' transaction (row locks, then a fresh read of the payment fact); `recordPayment` now freezes the price read under its locks (`lockAttendeeRow` returns it); the class form's notice says how many sessions took the new price and how many kept theirs; class-form copy corrected in both locales.
@@ -408,10 +410,10 @@ Every Critical and High was re-confirmed by the lead with `file:line` evidence.
 - **Storage seam** — `lib/storage` (`provider.ts`, `supabase.ts`, `index.ts`); `lib/db/storage.ts` reaches the provider only through `storage()`; every bucket private, signed URLs only.
 - **Bugs fixed from the journeys:** the admin sidebar's missing `Nav.catalog` key (raw key on screen in both locales); the New session dialog's one-time fields read `Classes.*` keys that live under `Classes.fields.*` (ten raw keys); a verified parent landed on the branch hub's "not connected" state with no way to `/parent` (root, sign-in and hub now send them to the parent portal); every dialog was half its width off-centre in Arabic at ≥ 640 px (`start-1/2` + a physical translate); the dialog close button's `aria-label="Close"` was hard-coded English; Cancel session was one irreversible tap (now a confirmation, like End and Delete); the teacher's session-note card said "no edit deadline is enforced yet" (M10 enforces one — the hint now states the branch's setting); the hub's empty state said its title twice; the parent-links hint described verification that is switched off (D-03).
 - **Code health:** pages no longer call `prisma.<model>` (nine reads moved into `lib/db`); ten best-effort catches log instead of swallowing (`lib/log.ts`); money/seat/lifecycle transactions all carry `WRITE_TRANSACTION_OPTIONS`; the invite page's inline `Intl` date → `formatDate`; four indexes from read-only `EXPLAIN` (migration `20261019090000_sys_hot_query_indexes`, additive, applied with `migrate deploy`, `migrate diff` empty); 20 provably unused exports and 16 unused message keys removed.
-- **Deployment:** `"postinstall": "prisma generate"` (Vercel restores a cached `node_modules`); readiness checklist and the M20 list in `08` §5.
+- **Deployment:** `"postinstall": "prisma generate"` (Vercel restores a cached `node_modules`); readiness checklist and the M20 list in the SYS audit §5.
 - **Tooling:** `@playwright/test` (dev dependency), `playwright.config.ts`, `e2e/` (support + one spec per journey + navigation + account claim), `npm run e2e`; `npm run perf:queries` (`scripts/query-count.ts`, statements per page request with `KAYEDU_QUERY_LOG=1`); `npm run perf:db` (`scripts/db-timing.ts`, queries and ms per route as the owner, no browser, `KAYEDU_DB_STATS=1`); the env inventory (`.env.example`, `02` §16).
 **Gates added (assertions only — no existing assertion edited):** `check:class-periods` section 10 (the price decision: counts, which sessions move, payments untouched, audit row, new payments freeze the new price, a cut-only edit reprices nothing, new sessions carry the price, the locked price read); `check:visibility` SEC-62 block (per centre-side role by direct call through `scopedWith`: out-of-window session/attendee/payment/expense refused by id, lists/counts floored, change log empty, refunds windowed, settlements/audit carved out; TEACHER/STUDENT/PARENT and platform admin unbounded; the opt-out sees everything; the absence streak stops at the floor; static: no raw centre-page reads of those models, the opt-out used only with a stated reason); `check:security` `SYS-STORAGE` (one adapter talks to Storage; only it imports the service-role client; signed URLs only); `check:rtl` "every literal message key resolves" (every `t("…")` against its translator's namespace, and every nav `labelKey`).
-**Done when:** every `check:*` gate (incl. `check:security`, `check:rls`), `tsc`, `eslint`, `prisma validate`, `check:rtl`, `check:design`, `npm run build` and `npm run e2e` pass (or each e2e failure is a listed NEEDS-DECISION); `08-system-audit.md` gives the verdict.
+**Done when:** every `check:*` gate (incl. `check:security`, `check:rls`), `tsc`, `eslint`, `prisma validate`, `check:rtl`, `check:design`, `npm run build` and `npm run e2e` pass (or each e2e failure is a listed NEEDS-DECISION); the SYS audit gives the verdict.
 **Gates:** the above, plus every existing gate unchanged.
 
 ## P1b — `seed:verify` nav check made structural (delivered)
@@ -1090,25 +1092,25 @@ The original W8 entry was split into four milestones in the W8a prompt (7 Nov 20
 **Docs:** 00 (§2.1's account count), 02 (the seed tree and the X1 paragraph), this entry, `dev-accounts.md` (table regenerated, the sidebar table corrected to the code, the X1 section and its two codes), `staging.md` (§6b).
 
 ### Y-batch — testing round, Nov 2026
-The Y-batch is the 29 Nov 2026 testing round: 39 items, prompts Y1–Y24. One entry per prompt, added as it lands; the running log is `docs/batch-Y-log.md`, the decisions are in `00-master-product-spec.md` §5.1 "Y-batch" (D-Y01, D-Y02, …).
+The Y-batch is the 29 Nov 2026 testing round: 39 items, prompts Y1–Y24. One entry per prompt, added as it lands; the running log is the Y-batch log, the decisions are in `00-master-product-spec.md` §5.1 "Y-batch" (D-Y01, D-Y02, …).
 
 #### Y1 — Forms keep what was typed, guest entry, language, parent nav, mandatory rating, expense categories (delivered 29 Nov 2026)
-**Built:** `useKeptForm` over `useClientValidation` on sign-in, sign-up, Account (profile, email, password) and the family, assistant and workspace join forms; `GuestLink` on sign-in and sign-up; `User.locale` default `en` (migration `20261129100000_y1_user_locale_default_en`) and `saveOwnLocaleAction` behind the language toggle; `activeNavHref` (one active nav item); the mandatory rating pop-up with `submitSessionRatingsAction` (no skip action); the Expenses header's **Categories** dialog (`EntityManager` gained `bare`, `deletable` and a row `edit` label). E2E: `rateThroughPopup` in every helper that skipped the pop-up, plus the `ratings.setup`/`ratings.teardown` pair. Seed: every account `en`; `seed:verify` checks it. **Decisions:** D-Y01 (00 §5.1). **Gates:** `check:ratings` (mandatory, legacy skips honoured, no skip writer) and `check:account` pass on staging. **Docs:** 00 (§3, §4.6, §4.7, §5.1 ratings, §5.1 Y-batch), 01, 02 (§3, §8), 04 (§11.5, forms, Expenses), `dev-accounts.md`, `batch-Y-log.md`.
+**Built:** `useKeptForm` over `useClientValidation` on sign-in, sign-up, Account (profile, email, password) and the family, assistant and workspace join forms; `GuestLink` on sign-in and sign-up; `User.locale` default `en` (migration `20261129100000_y1_user_locale_default_en`) and `saveOwnLocaleAction` behind the language toggle; `activeNavHref` (one active nav item); the mandatory rating pop-up with `submitSessionRatingsAction` (no skip action); the Expenses header's **Categories** dialog (`EntityManager` gained `bare`, `deletable` and a row `edit` label). E2E: `rateThroughPopup` in every helper that skipped the pop-up, plus the `ratings.setup`/`ratings.teardown` pair. Seed: every account `en`; `seed:verify` checks it. **Decisions:** D-Y01 (00 §5.1). **Gates:** `check:ratings` (mandatory, legacy skips honoured, no skip writer) and `check:account` pass on staging. **Docs:** 00 (§3, §4.6, §4.7, §5.1 ratings, §5.1 Y-batch), 01, 02 (§3, §8), 04 (§11.5, forms, Expenses), `dev-accounts.md`, the Y-batch log.
 
 #### Y2 — Access changes take effect at once; sign out everywhere; remove a staff member (delivered 29 Nov 2026)
-**Built:** the session cut-off — `User.sessionCutoffAt`/`sessionCutoffKeepId`, `lib/auth/session-cutoff.ts` (claims off the verified token, `isSessionCutOff`, `setSessionCutoff`, `endEverySession` for Y19), checked once in `getAppIdentity`, and the `/[locale]/auth/session-ended` route that signs the session out (scope "local") and lands on `/login?reason=`; Account → **Sign out of all other devices** (`signOutOtherDevices`) and the password change both set it, keeping this session. `NotificationKind.ACCESS_CHANGED` (`{ centerId, access }`, audience `self`) written by `withAccessNotices` on every role, activation, branch-grant and teacher-membership change; the proxy's flag cookie and `AccessNoticeToasts` turn it into a toast on the next click; a stale branch lands on `singleExperienceHome` / `homeWithoutBranch`. **Remove** on Users & Roles for a deactivated member (`Membership.removedAt`/`removedBy`, `removeStaffMembership`, `membership.remove`), and `acceptInvitationMembership` reactivating the row on a re-invite. Migration `20261129120000_y2_session_cutoff_staff_removal` (two CHECKs: `Membership_removed_inactive_check`, and `Notification_payload_ids_only_check` widened for `access`). Seed: `receptionist.former` at Downtown, deactivated through `setStaffMembershipActive`. E2E: `e2e/account.spec.ts` (two browsers; demote → deactivate → remove). **Decisions:** D-Y02 (00 §5.1). **Gates:** `check:security` (Y2: the cut-off, the kept session, the password change) and `check:permissions` (part 9: Remove's refusals, removed members in no staff read, the re-invite, the notices) on staging. **Docs:** 00 (§4.6, §5.1 M12 note, R9 note, D-Y02), 01 (User, Membership, Notification), 02 (§2, §3, §6), 04 (§11.20, §11.31, §14.2, §14.6), `dev-accounts.md`, `batch-Y-log.md`.
+**Built:** the session cut-off — `User.sessionCutoffAt`/`sessionCutoffKeepId`, `lib/auth/session-cutoff.ts` (claims off the verified token, `isSessionCutOff`, `setSessionCutoff`, `endEverySession` for Y19), checked once in `getAppIdentity`, and the `/[locale]/auth/session-ended` route that signs the session out (scope "local") and lands on `/login?reason=`; Account → **Sign out of all other devices** (`signOutOtherDevices`) and the password change both set it, keeping this session. `NotificationKind.ACCESS_CHANGED` (`{ centerId, access }`, audience `self`) written by `withAccessNotices` on every role, activation, branch-grant and teacher-membership change; the proxy's flag cookie and `AccessNoticeToasts` turn it into a toast on the next click; a stale branch lands on `singleExperienceHome` / `homeWithoutBranch`. **Remove** on Users & Roles for a deactivated member (`Membership.removedAt`/`removedBy`, `removeStaffMembership`, `membership.remove`), and `acceptInvitationMembership` reactivating the row on a re-invite. Migration `20261129120000_y2_session_cutoff_staff_removal` (two CHECKs: `Membership_removed_inactive_check`, and `Notification_payload_ids_only_check` widened for `access`). Seed: `receptionist.former` at Downtown, deactivated through `setStaffMembershipActive`. E2E: `e2e/account.spec.ts` (two browsers; demote → deactivate → remove). **Decisions:** D-Y02 (00 §5.1). **Gates:** `check:security` (Y2: the cut-off, the kept session, the password change) and `check:permissions` (part 9: Remove's refusals, removed members in no staff read, the re-invite, the notices) on staging. **Docs:** 00 (§4.6, §5.1 M12 note, R9 note, D-Y02), 01 (User, Membership, Notification), 02 (§2, §3, §6), 04 (§11.20, §11.31, §14.2, §14.6), `dev-accounts.md`, the Y-batch log.
 
 #### Y3 — Joining from an invitation; a default view in the role switcher (delivered 29 Nov 2026)
-**Built:** one invitation writer and one accept path in `lib/db/staff-membership.ts` — `issueStaffInvitation` (Users & Roles and the seed; audited on its transaction), `invitationProblem` (the invite page, the register page and the accept share it) and `acceptInvitationFor` (email-bound, confirmed under `REQUIRE_EMAIL_CONFIRMATION`, claimed before the membership, `membership.create` on the same transaction). `/register?invite=<token>`: the invitation in place of the intent cards, the email fixed, `inviteSignUpSchema`, accepted inside `signUpAction`; the confirmation link returns to the invitation (`authConfirmUrl(locale, next)`, the confirm route's `next`). The invite page accepts **on load from the client** (`AcceptInvitationForm`), lands in the branch with "You're now <role> at <branch>" (`useAcceptedInvitation`), and offers **Sign out and continue** to another email (`signOutAction`'s `next`). The default view: `User.defaultExperienceKey` (migration `20261129140000_y3_user_default_experience`), `setDefaultExperienceAction`, `lib/auth/default-experience.ts` (`resolveDefaultExperience`, `clearStaleDefaultExperience`), honoured by `resolveLandingPath`; the switcher's **Set as default / Remove default** and **Default** badge; Account → Profile's "Default view: <label>" with **Change** (`OpenRoleSwitcherButton`). Seed: a waiting OWNER invitation at Al Amal for `owner.invited@` (no Auth account), and multi.experience's default Teacher. E2E: two invite journeys in `owner.spec.ts`, the default-view journey in `experience-switcher.spec.ts`. **Decisions:** D-Y03 (00 §5.1). **Gates (edited, run at the checkpoint):** `check:security` (SEC-42 and the invitation assertions read the shared writers; a new Y3 block: email-bound, confirmed, single use, audited, superseded links dead, the page never accepts while rendering) and `check:people` (W5 block: a default resolves only through the list, a stale one is ignored and cleared, a newer one is kept). **Docs:** 00 (§4.1, §4.3 item 0, §4.4, D-W34 note, D-Y03), 01 (User), 02 (§3), 03, 04 (§11.23, §11.32), `dev-accounts.md`, `batch-Y-log.md`.
+**Built:** one invitation writer and one accept path in `lib/db/staff-membership.ts` — `issueStaffInvitation` (Users & Roles and the seed; audited on its transaction), `invitationProblem` (the invite page, the register page and the accept share it) and `acceptInvitationFor` (email-bound, confirmed under `REQUIRE_EMAIL_CONFIRMATION`, claimed before the membership, `membership.create` on the same transaction). `/register?invite=<token>`: the invitation in place of the intent cards, the email fixed, `inviteSignUpSchema`, accepted inside `signUpAction`; the confirmation link returns to the invitation (`authConfirmUrl(locale, next)`, the confirm route's `next`). The invite page accepts **on load from the client** (`AcceptInvitationForm`), lands in the branch with "You're now <role> at <branch>" (`useAcceptedInvitation`), and offers **Sign out and continue** to another email (`signOutAction`'s `next`). The default view: `User.defaultExperienceKey` (migration `20261129140000_y3_user_default_experience`), `setDefaultExperienceAction`, `lib/auth/default-experience.ts` (`resolveDefaultExperience`, `clearStaleDefaultExperience`), honoured by `resolveLandingPath`; the switcher's **Set as default / Remove default** and **Default** badge; Account → Profile's "Default view: <label>" with **Change** (`OpenRoleSwitcherButton`). Seed: a waiting OWNER invitation at Al Amal for `owner.invited@` (no Auth account), and multi.experience's default Teacher. E2E: two invite journeys in `owner.spec.ts`, the default-view journey in `experience-switcher.spec.ts`. **Decisions:** D-Y03 (00 §5.1). **Gates (edited, run at the checkpoint):** `check:security` (SEC-42 and the invitation assertions read the shared writers; a new Y3 block: email-bound, confirmed, single use, audited, superseded links dead, the page never accepts while rendering) and `check:people` (W5 block: a default resolves only through the list, a stale one is ignored and cleared, a newer one is kept). **Docs:** 00 (§4.1, §4.3 item 0, §4.4, D-W34 note, D-Y03), 01 (User), 02 (§3), 03, 04 (§11.23, §11.32), `dev-accounts.md`, the Y-batch log.
 
 #### Y4 — Density: dialogs and pages that use their space (delivered 29 Nov 2026)
-**Built:** the rules first — docs/04 §15 "Density (Y4)" — then the shared parts: `DialogShell` has three widths (`narrow` 32rem, `default` 42rem — the new default, `wide` 56rem for the class forms only), a 16px band gutter, 12px between sections and fields, 8px label-to-field; `FormSection`, `DialogSections`, the new `FieldGrid`, `DetailRow` and the schedule rows lay out by **container width** (Tailwind `@container`), not the screen's; the `dense` variant (`@custom-variant dense`) gives every control a 40px size from `md` inside dialogs and the Account and teacher Profile pages (44px everywhere else and below `md`); `Button`/`LinkButton` `sm` and `icon-sm` are 36px with a 40px hit area; page titles 20px below `md`. Dialogs reworked: New class / Edit class (*Teacher & rooms*, *Attendance & joining*), New session (teacher inside *Session*, *Date, time & rooms*), Reschedule and Edit rooms (no cards), Add student (grade beside the email, the photo note a line), Add teacher, the workspace class / session / student forms, the settings Add dialogs (`EntityFields`), rooms, family invite, the catalog form, the check-in sheet. Pages: the class detail page (`DetailLayout split="xl"`, the schedule row by card width), Account (a card grid in every section) and the teacher Profile (an auto-fit branch grid). No logic, schema or permission change. **Decisions:** D-Y04 (00 §5.1). **Gates (edited, run at the checkpoint):** `check:design` gains a "Density (Y4)" block (the three widths, the 16px gutter, the `dense` variant on every control, `wide` only for the class forms). **Docs:** 00 (D-Y04), 03, 04 (§3, §4, §5, §6, §11.15, §11.19, §11.20, §14.1a, new §15), 06, `batch-Y-log.md`.
+**Built:** the rules first — docs/04 §15 "Density (Y4)" — then the shared parts: `DialogShell` has three widths (`narrow` 32rem, `default` 42rem — the new default, `wide` 56rem for the class forms only), a 16px band gutter, 12px between sections and fields, 8px label-to-field; `FormSection`, `DialogSections`, the new `FieldGrid`, `DetailRow` and the schedule rows lay out by **container width** (Tailwind `@container`), not the screen's; the `dense` variant (`@custom-variant dense`) gives every control a 40px size from `md` inside dialogs and the Account and teacher Profile pages (44px everywhere else and below `md`); `Button`/`LinkButton` `sm` and `icon-sm` are 36px with a 40px hit area; page titles 20px below `md`. Dialogs reworked: New class / Edit class (*Teacher & rooms*, *Attendance & joining*), New session (teacher inside *Session*, *Date, time & rooms*), Reschedule and Edit rooms (no cards), Add student (grade beside the email, the photo note a line), Add teacher, the workspace class / session / student forms, the settings Add dialogs (`EntityFields`), rooms, family invite, the catalog form, the check-in sheet. Pages: the class detail page (`DetailLayout split="xl"`, the schedule row by card width), Account (a card grid in every section) and the teacher Profile (an auto-fit branch grid). No logic, schema or permission change. **Decisions:** D-Y04 (00 §5.1). **Gates (edited, run at the checkpoint):** `check:design` gains a "Density (Y4)" block (the three widths, the 16px gutter, the `dense` variant on every control, `wide` only for the class forms). **Docs:** 00 (D-Y04), 03, 04 (§3, §4, §5, §6, §11.15, §11.19, §11.20, §14.1a, new §15), 06, the Y-batch log.
 
 #### Y5 — Time picker, busy times, conflict links, General settings (delivered 29 Nov 2026)
-**Built:** the compact `TimePicker` popover (240px; hour · minute in 5-minute steps · AM/PM, about five rows each, 44px below `md` / 32px from `md` on a fine pointer; no quick row, no Done — picking commits, Enter commits and closes) with **busy marks** (red taken / amber "clashes on N dates", a dot, an accessible name and a legend); `TimeRangeFields` `busy`; `useBusyTimes` + the read-only `checkBusyTimesAction` (`kind: date | weekly`, `centerId`-scoped, windows only) over `loadBusySessions` and the pure `busyOnDate` / `busyByWeekday` / `busyToneAt`, wired into New class rows, the schedule builder, New session and Reschedule; `describeConflicts` returns `sessionId`, `classGroupId`, `bookedTeacherName`, `bookedRoomName`, and `SlotConflictNotice` links every line to the session or class page in a new tab (`workspaceId` for the workspace forms); Settings → General's **Warn / Block** control with its explanation (posting `scheduleConflictPolicy`); "Allow teacher assistants" moved to `/admin/centers/[id]` → Settings (`BranchSettingsForm`, `updateBranchAssistantsSettingAction`, the writer `setTeacherAssistantsAllowed`). No migration, no seed. **Decisions:** D-Y05 (00 §5.1). **Gates (edited, not run — CP1):** `check:class-creation` (static picker checks, pure busy-time checks, section 8b: conflict-line ids, busy windows, own-class exclusion, cross-centre), `check:assistants` (section 19b: the admin writer and its audit row; static: General carries no switch, one writer). **E2E (edited, not run):** `manager.spec.ts` class @write (the picker's columns, Escape keeps the value, conflict links), `assistants.spec.ts` W7b (the platform admin turns the switch off on the branch's admin page). **Docs:** 00 (§4.1 item 10, §5.1 R3 note, D-W19 note, D-W37 note, D-Y05), 01, 02 §11, 04 (§11.12, §11.15, §11.36), 05 (entries 2 and 54), 06, `batch-Y-log.md`.
+**Built:** the compact `TimePicker` popover (240px; hour · minute in 5-minute steps · AM/PM, about five rows each, 44px below `md` / 32px from `md` on a fine pointer; no quick row, no Done — picking commits, Enter commits and closes) with **busy marks** (red taken / amber "clashes on N dates", a dot, an accessible name and a legend); `TimeRangeFields` `busy`; `useBusyTimes` + the read-only `checkBusyTimesAction` (`kind: date | weekly`, `centerId`-scoped, windows only) over `loadBusySessions` and the pure `busyOnDate` / `busyByWeekday` / `busyToneAt`, wired into New class rows, the schedule builder, New session and Reschedule; `describeConflicts` returns `sessionId`, `classGroupId`, `bookedTeacherName`, `bookedRoomName`, and `SlotConflictNotice` links every line to the session or class page in a new tab (`workspaceId` for the workspace forms); Settings → General's **Warn / Block** control with its explanation (posting `scheduleConflictPolicy`); "Allow teacher assistants" moved to `/admin/centers/[id]` → Settings (`BranchSettingsForm`, `updateBranchAssistantsSettingAction`, the writer `setTeacherAssistantsAllowed`). No migration, no seed. **Decisions:** D-Y05 (00 §5.1). **Gates (edited, not run — CP1):** `check:class-creation` (static picker checks, pure busy-time checks, section 8b: conflict-line ids, busy windows, own-class exclusion, cross-centre), `check:assistants` (section 19b: the admin writer and its audit row; static: General carries no switch, one writer). **E2E (edited, not run):** `manager.spec.ts` class @write (the picker's columns, Escape keeps the value, conflict links), `assistants.spec.ts` W7b (the platform admin turns the switch off on the branch's admin page). **Docs:** 00 (§4.1 item 10, §5.1 R3 note, D-W19 note, D-W37 note, D-Y05), 01, 02 §11, 04 (§11.12, §11.15, §11.36), 05 (entries 2 and 54), 06, the Y-batch log.
 
 #### Y6 — Holidays from Classes, cancelled and restorable; Instant booking by default; classes bigger than their room (delivered 30 Nov 2026)
-**Built:** migration `20261130100000_y6_holiday_tags_over_capacity` (`Session.holidayId` → `Holiday`, `ON DELETE SET NULL`, indexed; `ClassGroup.overCapacityEnabled` / `maxStudents` with CHECK `ClassGroup_maxStudents_check`; `sessionBookingMode` default `INSTANT` — the default only). `lib/db/holidays.ts` (`previewHolidayAdd`, `addHoliday` — cancels the day's not-started, record-free sessions through `cancelSession`'s new `holiday` tag; `previewHolidayRemoval`, `removeHoliday` — Restore / Keep cancelled / past); `lib/db/session-restore.ts`, the one restore path, now also behind `endBranchPause`; `removeSessionsOnHoliday` and the scoped `holidays.remove` gone. The Classes header's **Holidays** dialog (month view + list, add and remove each previewed and confirmed) replaces the holiday card. New classes default to **Instant** single-session booking (engine `DEFAULT_SESSION_BOOKING_MODE`, the New class schema and form; the Edit schema keeps an unposted mode). The Joining section's **Allow more students than the room holds** + **Maximum students**; `lib/rooms.ts`'s `classSeatLimit` (with `classSeatSettingsError`, `isOverRoomCapacity`) is now every seat check's limit — `claimClassSeat`, the enrol/confirm peeks, booking at request and confirm, upcoming-session seats, Discover, Explore; the amber "22 of 20 seats — over the room's capacity" on the class page, the Classes list and the desk. Seed: the Downtown **Studio** (20) with **Arabic · Secondary 1** (on, maximum 30, 22 enrolled) and the **Founders' Day (demo)** holiday 4–13 days ahead through `addHoliday`. **Decisions:** D-Y06 (00 §5.1); the former OD-10 is decided and left §2.2. **Gates (edited, not run — CP1):** `check:class-periods` (cancel + tag, the add preview and audit, section 5b in its own centre: restore only tagged, DENY skips a clash, WARN refuses then restores with `schedule.conflict.confirm`, keep cancelled, a pause's sessions untouched and End pause now still restores, a past holiday, cross-centre), `check:one-off-sessions` ((d): a holiday cancels the extra session too), `check:enrollment` (the seat limit on / off / 0, never below the room, the CHECK, staff claim, confirm, booking, five concurrent enrolments into max 3), `check:student-portal` (a new class is INSTANT, the schemas, the migration rewrites no row). **E2E (edited, not run):** `manager.spec.ts` class @write (Holidays dialog opens, Instant default, the over-capacity switch with maximum 0 and the class page's "No limit"). **Docs:** 00 (§2.2 OD-10 removed, §4.1 item 3, §5.1 Holidays, R5 note, F6 per-class and Seats, R3 note, D-Y06), 01 (ClassGroup, Session, Holiday), 02 (tree, §11 Holidays, seats), 04 (§11.25, §11.39), `dev-accounts.md`, `batch-Y-log.md`.
+**Built:** migration `20261130100000_y6_holiday_tags_over_capacity` (`Session.holidayId` → `Holiday`, `ON DELETE SET NULL`, indexed; `ClassGroup.overCapacityEnabled` / `maxStudents` with CHECK `ClassGroup_maxStudents_check`; `sessionBookingMode` default `INSTANT` — the default only). `lib/db/holidays.ts` (`previewHolidayAdd`, `addHoliday` — cancels the day's not-started, record-free sessions through `cancelSession`'s new `holiday` tag; `previewHolidayRemoval`, `removeHoliday` — Restore / Keep cancelled / past); `lib/db/session-restore.ts`, the one restore path, now also behind `endBranchPause`; `removeSessionsOnHoliday` and the scoped `holidays.remove` gone. The Classes header's **Holidays** dialog (month view + list, add and remove each previewed and confirmed) replaces the holiday card. New classes default to **Instant** single-session booking (engine `DEFAULT_SESSION_BOOKING_MODE`, the New class schema and form; the Edit schema keeps an unposted mode). The Joining section's **Allow more students than the room holds** + **Maximum students**; `lib/rooms.ts`'s `classSeatLimit` (with `classSeatSettingsError`, `isOverRoomCapacity`) is now every seat check's limit — `claimClassSeat`, the enrol/confirm peeks, booking at request and confirm, upcoming-session seats, Discover, Explore; the amber "22 of 20 seats — over the room's capacity" on the class page, the Classes list and the desk. Seed: the Downtown **Studio** (20) with **Arabic · Secondary 1** (on, maximum 30, 22 enrolled) and the **Founders' Day (demo)** holiday 4–13 days ahead through `addHoliday`. **Decisions:** D-Y06 (00 §5.1); the former OD-10 is decided and left §2.2. **Gates (edited, not run — CP1):** `check:class-periods` (cancel + tag, the add preview and audit, section 5b in its own centre: restore only tagged, DENY skips a clash, WARN refuses then restores with `schedule.conflict.confirm`, keep cancelled, a pause's sessions untouched and End pause now still restores, a past holiday, cross-centre), `check:one-off-sessions` ((d): a holiday cancels the extra session too), `check:enrollment` (the seat limit on / off / 0, never below the room, the CHECK, staff claim, confirm, booking, five concurrent enrolments into max 3), `check:student-portal` (a new class is INSTANT, the schemas, the migration rewrites no row). **E2E (edited, not run):** `manager.spec.ts` class @write (Holidays dialog opens, Instant default, the over-capacity switch with maximum 0 and the class page's "No limit"). **Docs:** 00 (§2.2 OD-10 removed, §4.1 item 3, §5.1 Holidays, R5 note, F6 per-class and Seats, R3 note, D-Y06), 01 (ClassGroup, Session, Holiday), 02 (tree, §11 Holidays, seats), 04 (§11.25, §11.39), `dev-accounts.md`, the Y-batch log.
 
 #### Y7 — Grade order, one-year promotion, Students and Teachers list filters (delivered 30 Nov 2026)
 **Built:** migration `20261130120000_y7_catalog_grade_order` (`CatalogGrade.sortOrder` with its backfill). `compareGradeOrder` / `nextInGradeOrder` (`lib/catalog.ts`) and the one `nextGrade` (`lib/db/catalog.ts`); grade reads ordered by it. `/admin/catalog` → Grades grouped by system with "3 of 12" and Move up / Move down (`moveCatalogGradeAction` → `moveCatalogGrade`; `reorderCatalogGrades` for the seed; audited `platform.catalog.reorder`). Promote students: To is From's next grade, read-only, with the "last grade" and "next grade not offered here" messages; `confirmGradePromotion` refuses `noNextGrade` / `notNextGrade`; a confirmation dialog repeats the move and keeps Promote disabled until "I've checked this list". Students list: Status (Active default) and Grade filters, "Grade differs from account" as a header chip with its count. Teachers list: Status, Subject and Grade taught at this branch (ever), Current only. `components/shared/list-filters.tsx` (`ListFilters` — inline from `md`, a sheet below; `FilterSwitch`, now also Sessions' "Show moved"); `lib/db/people-filters.ts`. Seed: the real order of the three systems through `reorderCatalogGrades`. Delivers backlog entry 27. **Decisions:** D-Y07 (00 §5.1). **Gates (edited, not run — CP1):** `check:catalog` (section 19: order, nextGrade, move/reorder, audit, admin-only, admin list), `check:people` (F4 moved to next-grade fixtures: `notNextGrade`, `noNextGrade`, not-offered and switched-off next grade; new list-filter section, branch-scoped), `check:isolation` (F4 fixtures in an ordered system), `check:design` (the two filter components registered as URL-state controls), `seed:verify` (grade order and nextGrade per system).
@@ -1126,7 +1128,7 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, prompts Y1–Y24. One en
 
 #### Y11 — Discounts: on one payment or a whole session, with who bears them (delivered 30 Nov 2026)
 **Built:** migration `20261201090000_y11_discounts` (enums `DiscountKind`, `DiscountSource`, `DiscountBearer`; seven `Payment` columns and seven `Session` columns, all 0 / null by default; CHECKs: shares = amount = price − discount, shares ≥ 0, the parts ≥ 0 and summing to the discount, the discount's shape, the session discount's shape; OWNER and MANAGER rows for `payment.discount` and `session.discount` on every BRANCH). `lib/money.ts` `discountedSplit` (the one discount step); `recordPayment` takes a discount choice (`session` — the session's, re-read under its lock and checked against the desk's stamp — `none`, `custom`), writes the discount columns, and `writePaymentRecordAudit` adds `payment.discount`; `lib/db/discounts.ts` (`setSessionDiscount` under the exclusive lock, audited `session.discount.set` / `.clear`; `previewSessionDiscount`; `SESSION_DISCOUNT_SELECT`); `lib/validation/discounts.ts` (one parser for every payment form and the session dialog); `previewDiscountAction` / `setSessionDiscountAction`; `components/center/discount-dialog.tsx`, `payment-discount-control.tsx`, `session-discount-button.tsx`; the confirm panel, the desk's student-first form and the roster carry the discount line; badges on the roster, recent check-ins, the session header and the desk card; the receipt's gross / discounts-by-bearer rows and Discounts section (screen and print, "Discounts you bore" for the teacher); Analytics' Discounts section (`discountTotals`, `discountsByStaff`, `discountTotalsRollup`); Earnings' "Discounts you bore"; the audit screen's pricing filter, diff fields and reason. Workspaces pass `discount: none` (backlog 77). Decisions: D-Y11.
-**Gates:** `check:payments` **run on staging at Y11** — every existing assertion untouched, plus the discount block (pure `discountedSplit`, each bearer, the refusals, every CHECK probed, a refund of a discounted payment, the receipt's reconciliation, the session default / stamp / override / removal, frozen after the session discount changes and clears, the audit rows). Edited, run at CP2: `check:analytics` (the Discounts line reconciles: gross − discounts − refunds = collected; by staff; teacher filter; isolation), `check:settlements` (a claim carries the net teacher share), `check:permissions` (both actions: catalogue, baseline, RECEPTIONIST grantable, TEACHER ceiling, the migration's backfill, the server-side checks), `seed:verify`, e2e `reception.spec` (a new `@write` discounts journey). **Not edited, for a decision:** two `check:reception` static assertions pin the literal `recordPayment(…)` call text, which now carries `{ discount }` (`docs/batch-Y-log.md` Y11).
+**Gates:** `check:payments` **run on staging at Y11** — every existing assertion untouched, plus the discount block (pure `discountedSplit`, each bearer, the refusals, every CHECK probed, a refund of a discounted payment, the receipt's reconciliation, the session default / stamp / override / removal, frozen after the session discount changes and clears, the audit rows). Edited, run at CP2: `check:analytics` (the Discounts line reconciles: gross − discounts − refunds = collected; by staff; teacher filter; isolation), `check:settlements` (a claim carries the net teacher share), `check:permissions` (both actions: catalogue, baseline, RECEPTIONIST grantable, TEACHER ceiling, the migration's backfill, the server-side checks), `seed:verify`, e2e `reception.spec` (a new `@write` discounts journey). **Not edited, for a decision:** two `check:reception` static assertions pin the literal `recordPayment(…)` call text, which now carries `{ discount }` (the Y-batch log Y11).
 
 #### Y12 — Settling a teacher is a day view: Pay teacher, the slip, what the branch holds (delivered 1 Dec 2026)
 **Built:** no migration. `lib/db/settlements.ts`: `payTeacherForSession` (one closed session, created already PAID with its claims — the shared `settleOneSession` core under `createSessionSettlement` too) and `payTeacherForSessions` (Pay all, oldest first, the caller rolls back on any refusal); `createPeriodSettlement` refuses `periodSettlementsRetired` unless `legacyFixture` (seed and gates). `lib/db/settlement-board.ts` (per-session collected, discounts by bearer, shares, payable, the settlement holding it; `boardState`, `heldByTeacher`, `settlementSlip`); `scoped(ctx).settlements.boardSessions` (windowed) and `listOlder`. Actions: `createSessionSettlementAction` now pays in one step (`expectedTotal`), `payAllForTeacherAction` (all or none, `listChanged`), `createPeriodSettlementAction` answers `periodSettlementsRetired`; approve / pay / cancel unchanged for legacy rows. `/settlements` rewritten as the day view (`SettlementFilters`, `SettlementSessionRow`, `PayTeacherButton` / `PayAllForTeacherButton`, `OlderSettlements`); the slip `/settlements/[sessionId]/slip`; the session page's Pay teacher / Print slip line; `/teacher/settlements` per session and per branch. Removed: `period-settlement-form.tsx`, `session-settlement-action.tsx`. Seed: per-session PAID payouts up to eight days ago, one legacy APPROVED period per Center 60 branch. Decisions: D-Y12.
@@ -1205,12 +1207,12 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, prompts Y1–Y24. One en
 
 **Gates:** `npx tsc --noEmit`, `npx eslint .`. **Dry run** (two throwaway databases on a local Postgres 18 cluster, never `.env` or `.env.staging`): `db:seed` → `seed:verify --strict-clean` → `db:seed` again — every check passes; a re-run changes no table's row count except `AuditLog` (+24 `classGroup.update`, X1's recorded behaviour). Edited, not run: `seed:verify` (section 10, section 4's ban exception), no gate or e2e spec.
 
-**Done when:** the seed covers every Y feature; `seed:verify` checks each; the checklist and the reseed sequence are printed; `docs/batch-Y-log.md` is closed.
+**Done when:** the seed covers every Y feature; `seed:verify` checks each; the checklist and the reseed sequence are printed; the Y-batch log is closed.
 
 **Final run (3–4 Dec 2026):** staging and dev reseeded; `check:all` on staging — 13 failing gates fixed (one migration for CP2's items 1–3, the open assertion decisions, four real defects — D-Y24 (9)–(11)), then **37/37 gates and `seed:verify --strict-clean` pass, no user rows leaked**. Full e2e on staging (four projects): **344 passed, 14 failed, 13 skipped (by design)** in the clean run; every failure was fixed and re-run green in the projects where it failed (two more real defects — the invite page and `DetailLayout` — the rest tests behind the UI or racing each other). `seed:verify` on dev passes every check.
 
 ### Z-batch — deployment fixes, Dec 2026
-One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions are in `00-master-product-spec.md` §5.1 "Z-batch" (D-Z01, …).
+One entry per prompt; the running log is the Z-batch log, the decisions are in `00-master-product-spec.md` §5.1 "Z-batch" (D-Z01, …).
 
 #### Z1 — Every page failed on Vercel; Next.js advisory; production errors in the log (delivered 4 Dec 2026)
 **Built:** `lib/app-origin.ts` (`appOrigin`, `appOriginProblem`) — the one reader of `NEXT_PUBLIC_APP_URL`, used by the root layout's `metadataBase`, `authConfirmUrl` and the exam-close route; a non-fatal start-up warning in `lib/auth/production-guard.ts`; an outer fail-safe catch in `proxy.ts`; `onRequestError` in `instrumentation.ts`; `reportBoundaryErrorAction` (`app/[locale]/error-report-actions.ts`) called by `ErrorState`, with each `error.tsx` naming itself (`lib/error-boundaries.ts`); Next.js and `eslint-config-next` 16.4.1 → 16.4.6; `experimental.agentUpgrade: false`. **Install and Prisma (the npm install-scripts lead, checked — not the cause):** `allowScripts` for the three Prisma packages, Node `24.x` (`engines`, `.nvmrc`), `binaryTargets` with `rhel-openssl-3.0.x`, the lockfile synced for npm 11.21/12 `npm ci`, `package.json#prisma` → `prisma.config.ts` (loads env through `scripts/lib/env.ts`). No migration, no seed, no money, permission or isolation change.
@@ -1231,42 +1233,42 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate` only. Edited, not run: `check:approvals`, `check:branches`, `check:class-creation`, `check:class-periods`, `check:classes`, `check:enrollment`, `check:one-off-sessions`, `check:rooms`, `check:assessments`; e2e `owner`, `manager`, `teacher`, `assessments`, `assistants`, `workspaces`. CP-A runs them.
 
-**Done when:** the eight fixes work as decided, in English and Arabic, at 375px and 1280px (`docs/batch-Z-log.md` Z3 lists the manual checks).
+**Done when:** the eight fixes work as decided, in English and Arabic, at 375px and 1280px (the Z-batch log Z3 lists the manual checks).
 
 #### Z4 — Expected only while enrolled; "Move them up" from the grade warning (delivered 9 Dec 2026)
 **Built:** `Enrollment.activeSince` (migration `20261209120000_z4_enrolment_active_since`: backfilled from `enrolledAt`, an index for the roster reads, the `Enrollment_active_since` trigger); `lib/expected-at.ts` — `expectedAt`, the one rule (ACTIVE and `activeSince` ≤ the session's start), read by `materializeAbsences`, the session page's roster, `expectedCountsForSessions` (sessions list, dashboard), `studentUpcomingSessions` (student and parent schedule and calendar), `consecutiveAbsenceCount` and `workspaceSessionRoster`; the writers stamp `activeSince` at every activation. The grade warning's fourth answer, **Move them to X** (`planGradeMove`, `applyGradeMove`, `moveThenAdd`, `enrolAndCheckIn`'s `move`; the step's confirmation; `moveClassIds`), wired into the class and student pages' Enrol, the session page and the desk. Seed: the Downtown late joiner (`DEV_Z_LATE_JOINER`). D-Z04.
 
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate` only. Edited, not run: `check:session-lifecycle`, `check:enrollment`, `check:reception`, `check:student-portal`, `check:workspaces`, `check:one-off-sessions`, `seed:verify`; e2e `reception.spec`.
 
-**Done when:** a student enrolled mid-term appears only on later sessions; a removed student disappears from every later session; the warning's move-up option moves them in one step (`docs/batch-Z-log.md` Z4 lists the manual checks).
+**Done when:** a student enrolled mid-term appears only on later sessions; a removed student disappears from every later session; the warning's move-up option moves them in one step (the Z-batch log Z4 lists the manual checks).
 
 #### Z5 — Split by percent; a Discounts page; a receipt that reads at a glance (delivered 9 Dec 2026)
 **Built:** `discountedSplit` (`lib/money.ts`) takes a Split's branch part as a percent of the discount (`branchPercent`: `Math.round(D × q / 100)`, the teacher the rest) or an amount, and returns the split as entered; `discountPartPercents` for display. Migration `20261209140000_z5_discount_split_percent`: `DiscountSplitKind`, `discountSplitKind` / `discountSplitValue` on `Payment` and `Session`, `Payment_discount_split_shape`, `Session_discount_shape` replaced. `recordPayment`, `setSessionDiscount`, the preview action and both audit rows carry the split. The discount dialog's **Branch's part as Percent / Amount** toggle and the preview's "EGP 6.00 · 25%". **`/analytics/discounts`** (`app/[locale]/(center)/analytics/discounts/`, readers `discountsByTeacher`, `discountsBySession`, `sessionWideDiscounts`, `discountSessionLabels` in `lib/db/analytics.ts`; roll-up via `rollup-scope.ts`, branch filter); Analytics keeps one Discounts summary with **See discount details**. `SessionReceipt`: summary block, bold totals row, `part` for the printed sheet (summary and totals before the roster, the lists after); `loadSessionReceiptView` adds attended / expected. Seed: "Exam prep (percent split)" at Downtown.
 
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate`; `check:payments` run on staging (all pass, the new percent-split block included). Edited, not run: `check:analytics`, `check:settlements`, `check:design`, `seed:verify`; e2e `reception.spec`, `workspaces.spec`.
 
-**Done when:** a 20 % discount split 25 / 75 records the right parts; `/analytics/discounts` shows who gave and who bore discounts; the receipt's top block reads at a glance (`docs/batch-Z-log.md` Z5 lists the manual checks).
+**Done when:** a 20 % discount split 25 / 75 records the right parts; `/analytics/discounts` shows who gave and who bore discounts; the receipt's top block reads at a glance (the Z-batch log Z5 lists the manual checks).
 
 #### Z6 — Workbooks: stock at creation, restock at a price, out of stock, who can buy, settle and delete (delivered 9 Dec 2026)
 **Built:** migration `20261209160000_z6_workbook_stock_buyers_delete` (`WorkbookBuyerRule`, `Workbook.buyerRule` / `deletedAt` / `deletedBy`, `WorkbookStockMovement.unitPrice`, three CHECKs, the out-of-stock backfill). `lib/db/workbooks.ts`: `createWorkbook` with `initialCopies`; `recordStockMovement` with `restock` (price and cut) and the price in force on RECEIVED; out of stock at 0 (sale, return, adjustment) and active again on receipt or a void; `buyerRuleError`, `isClassBuyer`, `classBuyerIds`; `sellWorkbook` checks stock before `active`, then the buyer rule (`notForThisBuyer`, `notClassStudent` / `outsideBuyerConfirmed`); `deleteBlocker` / `deleteWorkbook` (soft). `lib/db/session-workbooks.ts`: out-of-stock rows offered, the rule and the class's students on each offer, sellable ids by link (not `active`), the detach guard. `teacherWorkbookLine` (`lib/db/analytics.ts`). UI: New workbook's Copies received now and Who can buy; Receive copies at a price; Sell's warning / block; the Bought rows' warning / block; Settlement; Delete; the Workbooks line on Earnings and the centre's teacher page; the audit trail's Who can buy. Seed: "Physics past papers (class only)" and "Chemistry summary sheets (sold out)" at Downtown.
 
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate`; `check:workbooks` run on staging (every existing assertion passed; the new section 11's one static failure was the check's own regex reading a migration comment — fixed and verified offline, see the log). Edited, not run: `check:analytics`, `check:permissions`, `seed:verify`; e2e `reception.spec`.
 
-**Done when:** creating with stock, restocking at a new price, auto-inactive at 0, the three buyer rules, settle then delete all work; analytics still count a deleted workbook (`docs/batch-Z-log.md` Z6 lists the manual checks).
+**Done when:** creating with stock, restocking at a new price, auto-inactive at 0, the three buyer rules, settle then delete all work; analytics still count a deleted workbook (the Z-batch log Z6 lists the manual checks).
 
 #### Z7 — Access codes for a teacher's online sessions, sold one per copy (delivered 9 Dec 2026)
 **Built:** migration `20261209180000_z7_access_codes` (`WorkbookKind`, `Workbook.kind`, the `WorkbookCode` table with RLS, two CHECKs, the `WorkbookCode_guard` and `Workbook_kind_fixed` triggers with the REVOKE block). `lib/workbook-codes.ts` — `parseCodeBatch` (one per line; blank, repeated and over-long lines by number; 1,000 a batch) and `maskCode`. `lib/db/workbooks.ts`: `createWorkbook` takes `kind`; `recordStockMovement` takes a CODE product's codes in (`addWorkbookCodes`, codes already held refused by line) or chosen codes out (`removeWorkbookCodes`); `sellWorkbook` takes the oldest codes in stock under the row lock and returns them; `voidWorkbookSale` returns them or, `codesUsed`, writes them off (an ADJUSTMENT); the readers `codesInStock`, `saleCodes`, `workbookCodeCounts`, `usedCodeWriteOffs`. The session path carries the codes back (`SessionSalesOutcome.codes`, `describeSessionSales`) and the kind (`offeredWorkbooks`). Actions `addWorkbookCodesAction` / `removeWorkbookCodesAction` (`workbook.manage`); a sale answers with its codes; Void's `codesUsed`. Pages: `/codes`, `/codes/[id]` (the Workbooks list and page as shared views — `WorkbookListView`, `WorkbookDetailView`), `/teacher/codes` (`TeacherProductsView`, shared with Teacher → Workbooks); `AddCodesButton`, `CodesInStockList` (masked, Show, return / write off), `SoldCodesList` (copyable) on the Sell done screen, the receipt, the sale rows, the desk, the roster and the session page's "Codes sold" dialog; the Codes nav items (centre Money group, teacher). Analytics' block by kind (`WorkbookSalesTotals.byKind`), the teacher line's `codes`. Seed: `seedZ7Codes`. D-Z07.
 
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate`; `check:workbooks` run on staging (section 12 — codes — all 38 pass; one existing static assertion failed because the teacher Workbooks page's code had moved into a shared view — the page was restored to read its own products, the assertion untouched and its expression verified offline). Edited, not run: `check:permissions`, `check:analytics`, `seed:verify`; e2e `navigation.spec`, `reception.spec`.
 
-**Done when:** codes are added in bulk, sold one per copy with the code on the receipt, voided back to stock (or written off as used), and settled like workbooks (`docs/batch-Z-log.md` Z7 lists the manual checks).
+**Done when:** codes are added in bulk, sold one per copy with the code on the receipt, voided back to stock (or written off as used), and settled like workbooks (the Z-batch log Z7 lists the manual checks).
 
 #### Z8 — Workbooks and codes in a premium teacher's workspace (delivered 9 Dec 2026)
 **Built:** migration `20261209200000_z8_workspace_workbooks` (three triggers with the REVOKE block; no table change). `lib/db/workbooks.ts` learns the workspace rules once — the forced 0 cut on create, edit and restock (`workspaceCutFixed`), the owner as teacher, no teacher payment (`workspaceNotSettled`), settled by definition for Delete — and every sale, void and stock writer records `onBehalfOfUserId` when given. `lib/db/workspace-workbooks.ts` (new): the workspace's wrappers — `authorizeWorkspaceActor` (W8c/W8d's gate) with `workspace.workbooks.manage` (new owner capability, no assistant key) or `workspace.payments.manage` for a sale and its void; an assistant sells and voids at a session only. `workspaceRecordPayment` sells the ticked "Bought …" rows on the payment's transaction. Pages: a workspace's **Workbooks** and **Codes** tabs (the branch views with a `workspace` prop), product pages, a receipt in the print group; the session page's Workbooks card (attach, Sell workbook, the session's sales with Void) and the roster's "Bought …" rows, on the teacher's and the assistant's pages; the dialogs post through `workbook-scope.tsx` (since Z-FIX2 in `components/workbooks/`, no default — D-Z-FIX2). Earnings' workspace card shows the workbook and code sales. Seed: Premium Physics' workbook (two sales, one at a check-in) and codes product (five codes, one sold). Backlog entry 78 removed.
 
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate`. Edited, not run: `check:workspaces` (section 19), `check:workbooks` (section 13), `check:design` (the new print page's exemption and credit), `seed:verify`; e2e `workspaces.spec` (the Z8 journey).
 
-**Done when:** a premium teacher sells a workbook and a code in a private session, keeps 100%, and sees it on Earnings; nothing shows at any branch (`docs/batch-Z-log.md` Z8 lists the manual checks).
+**Done when:** a premium teacher sells a workbook and a code in a private session, keeps 100%, and sees it on Earnings; nothing shows at any branch (the Z-batch log Z8 lists the manual checks).
 
 #### Z9 — The teacher's Sessions page; a note, an exam or homework from a session (delivered 10 Dec 2026)
 **Built:** no migration. `/teacher/sessions` opens on **Today** (Live highlighted), **Upcoming** (14 days) and **Past** (newest first, U6) — `QueueTabs` on `?tab=` (`teacherSessionTabSchema`, `TEACHER_SESSION_TABS`, `TEACHER_UPCOMING_DAYS` in `lib/validation/teacher.ts`), the Branch filter, paging; the search and the date / range / status / grade filters removed (`session-filters.tsx` and the two filter schemas deleted). `scoped(ctx).sessions.searchLatest` / `countListed` serve Past and the tab counts per branch. The session page's card is **Exams and homework**, with **Add exam for this session** (`?type=EXAM&class=…&session=…`) beside Add homework; `findClassSessionForExam` (`lib/db/assessments.ts`) is the one rule for the linked session — in `createAssessment`, both save actions and both new-assessment pages. Assistants get the exam entry under `assessments.manage` (workspace session page, class page rows). The teacher nav's Profile reads **Centers profile** (D-Z09; OD-19 registered for the assistant's note).
@@ -1327,12 +1329,12 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 
 #### Z18 — The Z-batch seed, its verifier, the tester checklist; the batch closed (delivered 12 Dec 2026)
 **Built:** every Z prompt's seed addition checked against the log and the code — the Z2 images, Z4's late joiner, Z5's percent split, Z6's class-only and sold-out workbooks, Z7's codes product, Z8's workspace workbook and codes, Z12's two names, Z13's two phone-link targets — all present through the real writers, so the seed is unchanged. `seed:verify` **section 12, "The Z-batch"**: one heading per prompt (Z1 … Z17) with hand-written expectations — conflicts always WARN (Z3); the late joiner and, over the whole seed world, no Absent before an enrolment began (Z4); the Discounts page's readers on Downtown's six discounted payments (Z5); teacher.downtown's upcoming and past sessions (Z9); every seeded audit action on the retention list (Z10); no limit override (Z11, a WARN); both names (Z12); the two link targets (Z13, now literal values); Z2, Z5's split, Z6, Z7 and Z8 named in the sections that hold them (Z8's block now literal too). Three verifier defects found by the dry run fixed (D-Z18). `docs/dev-accounts.md`: the admin's Limits item, the Z checklist. No migration, no seed change, no new permission.
-**Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
+**Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, the Z-batch log Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
 ### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6, AA7, AA8, AA9, AA10, AA11, AA12, AA13, AA14 delivered)
 
-The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL; then AA13 (the approvals) and AA14 (four updates and four answers from the user). Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
+The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL; then AA13 (the approvals) and AA14 (four updates and four answers from the user). Rules: the AA-batch rules; log: the AA-batch log; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
 #### AA1 — Small branch-side fixes (delivered 15 Dec 2026)
 
@@ -1444,30 +1446,30 @@ The user's updates U1–U4 and answers A1–A4. Decisions D-AA14-1…24 (`00-mas
 
 **Built:** migration `20261224180000_aa14_hours_requests_search`, applied to staging and dev (two tables with RLS, the request statuses and columns, `teacherConfirmDays`, `nameSearch` with its trigger, four notice kinds, the `session.hours.change` rows). **Search** — `lib/search.ts` is the one person search: a code from its start, a phone from four digits, the start of a word in a name; ranked. **Opening hours** — Settings → Opening hours, special days, one rule; teachers are refused, staff are warned; shown on Discover, Explore and the staff header. **Free rooms** — a teacher's request forms list the branch's rooms and linked pairs with seats, Free or Busy, and mark the taken times. **The teacher confirms** — a request the branch changes waits as `AWAITING_TEACHER`; the teacher sees both versions with the split and accepts (created at once) or declines; it expires on read after the branch's chosen days. **Receptionists** hold `session.hours.change` (Change hours, Overtime). **Parents** see the child's own paid amounts and purchases, in branches and private classes. **One signature** across a center's branches for an Owner, and for a person with a branch grant. **Drafts** come back only after a language switch.
 
-**Written, not run:** the gates and e2e tests listed in `docs/batch-AA-log.md` "AA14".
+**Written, not run:** the gates and e2e tests listed in the AA-batch log "AA14".
 
 **Done when:** `tsc`, `eslint`, `prisma validate` and `npm run build` pass, and the gates it touches pass once on staging with the rest of the batch (the final verification after the offline batch), on a freshly seeded database — the seed gained Downtown's opening hours and one offered request.
 #### UI1 — The overnight run: every page, every screen size, and the logo made ready (delivered 25 Dec 2026)
 
-Instructions: `docs/UI1-overnight.md`; log: `docs/batch-UI-log.md`; decisions D-UI1-1…11.
+Instructions: the UI1 prompt; log: the UI-batch log; decisions D-UI1-1…11.
 
-**Built:** the failing checks of AA14 looked into (two wait for approval); one form, one record on Pay teacher, workbook stock and Add expense (migration `20261225000000_ui1_mutation_kinds`, on staging and dev); every page looked at from 360 to 3840 pixels wide, in both languages and both themes (`04-design-system.md` §19); a security and function report with three fixes (`12-ui1-security-and-function-check.md`); the logo's folder, command and guide (`11-logo-placement.md`).
+**Built:** the failing checks of AA14 looked into (two wait for approval); one form, one record on Pay teacher, workbook stock and Add expense (migration `20261225000000_ui1_mutation_kinds`, on staging and dev); every page looked at from 360 to 3840 pixels wide, in both languages and both themes (`04-design-system.md` §19); a security and function report with three fixes (the UI1 security check); the logo's folder, command and guide (`11-logo-placement.md`).
 
-**Before real centers:** items 1 and 2 of `12-ui1-security-and-function-check.md` (closed at UI2).
+**Before real centers:** items 1 and 2 of the UI1 security check (closed at UI2).
 
 **Not run:** `check:all`, `gates:users` and the full e2e suite.
 
 #### UI2 — The four approvals, and the sign-up security fix (25 Dec 2026)
 
-Instructions: `docs/UI2-approvals.md`; log: `docs/UI2-log.md`; decisions D-UI2-1…8. No migration.
+Instructions: the UI2 prompt; log: the UI2 log; decisions D-UI2-1…8. No migration.
 
-**Built:** a contact on a branch's record links a sign-up only while the person is nobody else's; `SIGNUP_PHONE_AUTOLINK`, off on production until M20; the two out-of-date checks; three small fixes from docs/12 (`errorReportPerIp`, `lib/body-limit.ts`, teachers' phones on Sessions).
+**Built:** a contact on a branch's record links a sign-up only while the person is nobody else's; `SIGNUP_PHONE_AUTOLINK`, off on production until M20; the two out-of-date checks; three small fixes from the UI1 security check (`errorReportPerIp`, `lib/body-limit.ts`, teachers' phones on Sessions).
 
 **Done when:** `check:security`, `check:permissions`, `check:people` and `check:parent` pass, with the attack tests that failed before the fix. **Before M20 turns the phone link on:** D-UI2-7 (decided, see GO3).
 
 #### GO1 — Leftovers, Terms and Privacy, guardian consent (25 Dec 2026)
 
-Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO1-1…12.
+Instructions: the GO-batch prompts; log: the GO-batch log; decisions D-GO1-1…12.
 
 **Built:** migration `20261226000000_go1_terms_consent` (additive), on staging and dev; `/terms` and `/privacy` (**drafts for a lawyer**), `lib/legal.ts`; the agreement box and the under-15 question at sign-up; `/accept-terms` for a new final version; a guardian's consent on the student's page, its printed form, the Consent missing filter and the parent's own confirmation; `docs/13-legal-review.md`; package updates.
 
@@ -1475,7 +1477,7 @@ Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO1-1
 
 #### GO2 — Accounts: phone sign-in, password reset, WhatsApp codes, Turnstile (25 Dec 2026)
 
-Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO2-1…12; the WhatsApp steps for Kamal: `docs/14-whatsapp-setup.md`.
+Instructions: the GO-batch prompts; log: the GO-batch log; decisions D-GO2-1…12; the WhatsApp steps for Kamal: `docs/14-whatsapp-setup.md`.
 
 **Built, off until its keys are set:** migration `20261226120000_go2_phone_verification` (additive), on staging and dev; a 6-digit code by WhatsApp to confirm a phone, after sign-up or from Account; sign-in with a confirmed phone or an email; "Forgot password?" by email link or phone code, with the 60-day rule; a number belongs to whoever proves it, and KayEdu can release one; only a confirmed phone links; Cloudflare Turnstile on sign-in, sign-up and reset; a daily count of paid messages on `/admin/platform`; test mode (`PHONE_CODE_ON_SCREEN`), temporary.
 
@@ -1483,7 +1485,7 @@ Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO2-1
 
 #### GO3 — One account, many centers, joined by the student's own phone (25 Dec 2026)
 
-Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO3-1…20.
+Instructions: the GO-batch prompts; log: the GO-batch log; decisions D-GO3-1…20.
 
 **Built:** migration `20261227120000_go3_phone_answers` (additive), on staging and dev; "Is this you?" for every branch that wrote an account's phone on a record, with **That's me**, **Not me** and an undo; a phone links nobody by itself any more; **Same student** or **Wrong person** when a branch changes the phone of a student with an account, at most 3 changes an hour; "Send it to your centers?" for a new number, with **Use it** and **Ignore**; "I also study at a center" for a parent; phones accepted in every common shape; the sentence about it on the Privacy page, at sign-up and in Account.
 
@@ -1491,7 +1493,7 @@ Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO3-1
 
 #### GO3B — A parent link made by a branch opens only that branch (25 Dec 2026)
 
-Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO3B-1…19.
+Instructions: the GO-batch prompts; log: the GO-batch log; decisions D-GO3B-1…19.
 
 **Built:** migration `20261228120000_go3b_parent_branches` (additive), on staging and dev, with the answer for every link that exists; one rule for what a parent link opens (`lib/db/family-access.ts`), read by every parent page, notice, limit and card; a branch's code, the parent phone and "My child" open that branch only, the student's own invitation opens all; a branch that removes a parent closes only itself; "Is this your child?" for a parent whose number a branch wrote as the student's; the line "Missing a center?" for every parent; a person who is both a parent and a student; the words on the Privacy page.
 
@@ -1499,7 +1501,7 @@ Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO3B-
 
 #### GO4 — Ready to run (25 Dec 2026)
 
-Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO4-1…10.
+Instructions: the GO-batch prompts; log: the GO-batch log; decisions D-GO4-1…10.
 
 **Built, no migration:** error reports to Sentry with no personal data, off until the key is set, and `app/global-error.tsx`; an enforced Content-Security-Policy; the Owner's data export (OD-4); each area sends the browser only its own texts; `docs/15-backup-and-restore.md` with `npm run backup:compare`; `docs/16-go-live.md`, the ordered list to the first real center.
 
@@ -1507,7 +1509,7 @@ Instructions: `docs/GO-batch.md`; log: `docs/batch-GO-log.md`; decisions D-GO4-1
 
 #### GO-FINAL — The one full check (25 to 27 Dec 2026)
 
-Instructions: `docs/GO-batch.md`; report: the top of `docs/batch-GO-log.md`.
+Instructions: the GO-batch prompts; report: the top of the GO-batch log.
 
 **Done, green, on a freshly seeded staging:** `check:all` 41 of 41, e2e 526 passed, 18 skipped on purpose, 0 failed. One app bug fixed (the reason shown in Copy to next term). No migration. **Next:** GO3 and GO3B reach `main` together, then the team's bugs batch, then `docs/16`.
 
@@ -1515,7 +1517,7 @@ Instructions: `docs/GO-batch.md`; report: the top of `docs/batch-GO-log.md`.
 
 #### BUG1 — Where the money is, by payment method (27 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG1-1…11.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG1-1…11.
 
 **Built:** migration `20261229120000_bug1_payment_methods` (additive), on staging and dev; each student's payment method on the session's receipt; one method, or an exact split, on Pay teacher, Pay all and Mark paid, printed on the slip; a method on expenses, refunds and a workbook's teacher payment; "Money by payment method" on Analytics; the same in the owner's export; "Physics booklet (3)" instead of the name three times; price arrows of 1 EGP.
 
@@ -1523,7 +1525,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG1B — Correct a wrong payment method (27 Dec 2026)
 
-Instructions: the founder's prompt, kept in the log; log: `docs/batch-BUGS-log.md`; decisions D-BUG1B-1…10. Closes backlog 90.
+Instructions: the founder's prompt, kept in the log; log: the BUGS-batch log; decisions D-BUG1B-1…10. Closes backlog 90.
 
 **Built:** migration `20261230120000_bug1b_method_corrections` (additive), on staging and dev; **Change payment method** on a payment, a workbook or codes sale, a teacher's pay (one method or a split), a refund, an expense and a workbook payout, also on a closed session and a paid settlement; the permission "Correct a payment method"; every change kept with who, when and why; "Corrected" on receipts and slips; the line and the list on Analytics; a sheet in the owner's export; the database refuses a method changed without its correction, and any recorded amount changed.
 
@@ -1531,7 +1533,7 @@ Instructions: the founder's prompt, kept in the log; log: `docs/batch-BUGS-log.m
 
 #### BUG2 — Sessions, rooms and joining (27 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG2-1…9.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG2-1…9.
 
 **Built, no migration:** every busy room is red before one is chosen, and says when it can hold the session, with a countdown today; one press uses that time; changing how students join a class, or a revision's online booking, approves or declines the requests that were waiting, after one confirmation with their number (a request declined this way starts no 7-day wait, D-BUG2-9); a warning goes as soon as what it was about changes, on every form; the cap on single-session bookings is gone (both columns DEPRECATED).
 
@@ -1539,7 +1541,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG3 — The desk, students and parents (27 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG3-1…13.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG3-1…13.
 
 **Built:** migration `20261231120000_bug3_students` (additive: a teacher's default subject at a branch), on staging and dev; the education system is checked like the grade everywhere staff add a student, and the student is asked too, on Discover and Explore; Discover opens on the student's own grade and system; a linked account takes the center's grade and system; at most 2 parents, and whoever has 3 keeps them; every one-time code opens in one window; what was typed fills the new student's form; choosing a student no longer moves the page; Contact is the student's own; Sell starts from the session's students; a default subject on Add and Edit teacher.
 
@@ -1547,7 +1549,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG4 — The catalog and KayEdu's admin (27 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG4-1…13.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG4-1…13.
 
 **Built:** migration `20270101120000_bug4_catalog_requests_owner_change` (additive), on staging and dev; several catalog entries added at once; requests to KayEdu for a missing entry, with the whole exchange; "Price a student pays for one session" and "The branch's part of each student's payment" with a live example, wherever a cut is set; a new Owner by a link, effective only when they accept; Suspend and Reactivate as buttons, and a filter by state; one rule for what Explore and Discover list, ONBOARDING included, and an unlisted branch still on Discover for its own students; a teacher's profile that opens with nothing open; the Audit trail in words, for every action; a branch never sees that KayEdu came in.
 
@@ -1555,7 +1557,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG5 — Teachers and students, day to day (28 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG5-1…14.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG5-1…14.
 
 **Built:** migration `20270102090000_bug5_teacher_adds_students` (additive), on staging and dev; a teacher adds a student to their own class or session, found by the whole code or phone or registered new, with a permission an Owner can switch off, and never with money; Remove from class, and what a student came as, on the student's page; the price, the branch's part and the teacher's part in a session's details; both notes on the branch's session page, read only; a session's own page for the student and the parent; Sessions → Requested; a notice to the teacher for every answer; the Branches page's requests in pop-ups.
 
@@ -1563,7 +1565,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG6 — Plans, contact, premium exams, workspace limits (28 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG6-1…11.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG6-1…11.
 
 **Built:** migration `20270103090000_bug6_premium_plan` (additive), on staging and dev; the packages in one file, a Plans section on What is KayEdu and a Contact us page whose form writes an email and stores nothing; Record premium payment for 1, 6 or 12 months with the price filled in; making an exam or homework needs premium at a center too, with everything already made kept, more time for an open one and deleting a draft still possible without premium; early renewal, up to 24 months ahead; 25 private workspaces with premium and 100 with a yearly plan.
 
@@ -1571,7 +1573,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG7 — Exam sessions and taking an exam (28 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG7-1…9.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG7-1…9.
 
 **Built:** migrations `20270104090000_bug7_session_kind_exam` (the enum value alone) and `20270104090100_bug7_exam_session` (additive), on staging and dev; a session is Regular, a Revision or an Exam, in New session, in the teacher's request and in the approval; a revision or an exam on a class has its own price and its own cut; Revisions and exams on Discover and Explore; one online exam attached to an exam session, open only to the students checked in to it, on every step; orange for exams on the three calendars, a token of its own; the exam screen with its time at the top and Previous and Next at the bottom of the screen.
 
@@ -1579,7 +1581,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG8 — Private classes and the teacher's lists (28 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG8-1…9.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG8-1…9.
 
 **Built:** no migration. Short session lists (the next 6 and the last 3; in a private class the next 3 and the last one) with a from-to and a class filter kept in the address; a registration link for 1 or 7 days, above the students; a private student's own page with Edit, classes, sessions, payments, exams and the parent, and a plain list with no buttons; "Is this you?" and "Is this your child?" asked about private workspaces by GO3's rules, instead of invitations and share codes, with everything already sent still working; Earnings in four parts that add up, and private classes by payment method.
 
@@ -1587,7 +1589,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### BUG9 — The logo, the home screen, and Account in tabs (29 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG9-1…8.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG9-1…8.
 
 **Built:** no migration. The final logo in a light and a dark version chosen by the background, the side-by-side one on the navy sidebar, and every icon made from the whole logo; Add to home screen in Account for every role, with a web manifest per language and no service worker; Account in tabs, with only the person's own, the tab in the address, old section links opening the right one, and a question before typing is lost.
 
@@ -1595,13 +1597,13 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### SUB — Prices, offers and subscriptions (29 Dec 2026)
 
-Asked for after BUG10, outside `docs/BUGS-batch.md`; decisions D-SUB-1…6 (`docs/00` §5.1). Migration `20270105090000_plan_prices` (adds only): apply it **before** the code. Gates: `check:admin` (`subscriptionCases`), `check:public`, `check:audit-retention`.
+Asked for after BUG10, outside the BUGS-batch prompts; decisions D-SUB-1…6 (`docs/00` §5.1). Migration `20270105090000_plan_prices` (adds only): apply it **before** the code. Gates: `check:admin` (`subscriptionCases`), `check:public`, `check:audit-retention`.
 
-**Then, the same day (D-SUB-7…11):** a receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon on the dashboard, and a free trial for one center. Migration `20270106090000_payment_receipts_proofs_trial` (adds only): apply it **before** the code. Gates: `check:admin` (`receiptCases`), `check:audit-retention`, `check:security`. Log: "SUB" in `docs/batch-BUGS-log.md`.
+**Then, the same day (D-SUB-7…11):** a receipt for every payment, proof and notes kept with it, Remind on WhatsApp, Ending soon on the dashboard, and a free trial for one center. Migration `20270106090000_payment_receipts_proofs_trial` (adds only): apply it **before** the code. Gates: `check:admin` (`receiptCases`), `check:audit-retention`, `check:security`. Log: "SUB" in the BUGS-batch log.
 
 #### BUG10 — The center's Schedule (29 Dec 2026)
 
-Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-BUG10-1…15.
+Instructions: the BUGS-batch prompts; log: the BUGS-batch log; decisions D-BUG10-1…15.
 
 **Built:** no migration. A page **Schedule** above Sessions: nine days with how full the rooms are, the chosen day room by room, free times that open New session filled in, Find a free time with Copy free times, Things to look at, waiting requests drawn and never counted, filters in the address, the week printed on A4, and a link from the Dashboard. One rule for free (`freeRanges`), a fixed number of questions, no polling. The offline desk (M21) is **not planned** (the founder, 27 Dec 2026).
 
@@ -1609,7 +1611,7 @@ Instructions: `docs/BUGS-batch.md`; log: `docs/batch-BUGS-log.md`; decisions D-B
 
 #### FIX1 — The last fixes before the additions (29 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "FIX1" in `docs/batch-BUGS-log.md`; decisions D-FIX1-1…11 (`docs/00` §5.1). Migration `20270107090000_fix1_exam_times_kept` (one notice kind, adds only): apply it **before** the code.
+Instructions: the FINISH-batch prompts; log: "FIX1" in the BUGS-batch log; decisions D-FIX1-1…11 (`docs/00` §5.1). Migration `20270107090000_fix1_exam_times_kept` (one notice kind, adds only): apply it **before** the code.
 
 **Built:** a student no longer sees the room of a private class on a single session they booked. Changing a session's hours says that its online exam stays as it was, and the exam's teacher gets a notice with a link. Adding a student to a class or a session warns about what they already have at that time at the same branch, in the grade's own window. Staging has every migration that dev has.
 
@@ -1617,7 +1619,7 @@ Instructions: `docs/FINISH-batch.md`; log: "FIX1" in `docs/batch-BUGS-log.md`; d
 
 #### ADD1 — Notebook homework (29 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD1" in `docs/batch-BUGS-log.md`; decisions D-ADD1-1…9 (`docs/00` §5.1). Migration `20270108090000_add1_notebook_homework` (two tables and one permission row for the Owner and the Manager of each branch, adds only): apply it **before** the code.
+Instructions: the FINISH-batch prompts; log: "ADD1" in the BUGS-batch log; decisions D-ADD1-1…9 (`docs/00` §5.1). Migration `20270108090000_add1_notebook_homework` (two tables and one permission row for the Owner and the Manager of each branch, adds only): apply it **before** the code.
 
 **Built:** a teacher or their co-teacher assistant writes the homework of a class session, and it is checked in the class's next one, with one answer for each student and one Save; staff may tick with **Check homework**. Before this session, on the teacher's page and the Dashboard. The student and the parent see the text and their own tick. One line in Performance, one sheet in the export. Free, no premium.
 
@@ -1625,7 +1627,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD1" in `docs/batch-BUGS-log.md`; d
 
 #### ADD2 — Parents are told (30 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD2" in `docs/batch-BUGS-log.md`; decisions D-ADD2-1…10 (`docs/00` §5.1). Migration `20270109090000_add2_parent_notices` (seven notice kinds, five columns on the account, one index; adds only): apply it **before** the code.
+Instructions: the FINISH-batch prompts; log: "ADD2" in the BUGS-batch log; decisions D-ADD2-1…10 (`docs/00` §5.1). Migration `20270109090000_add2_parent_notices` (seven notice kinds, five columns on the account, one index; adds only): apply it **before** the code.
 
 **Built:** a parent hears, in the bell and the inbox, that a child was absent, did not do a homework, has a result, or that a session was cancelled or moved. Only about the records their link opens, one notice for each event, and four switches on Account → Family. A teacher hears once when their homework or exam closes, with how many did not hand it in. Nothing leaves the app, and there is no job.
 
@@ -1633,7 +1635,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD2" in `docs/batch-BUGS-log.md`; d
 
 #### ADD3 — Follow up, and Contact on WhatsApp (30 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD3" in `docs/batch-BUGS-log.md`; decisions D-ADD3-1…11 (`docs/00` §5.1). Migration `20270110090000_add3_follow_up` (one table, and one permission row for the Owner, the Manager and the Receptionist of each branch; adds only): apply it **before** the code.
+Instructions: the FINISH-batch prompts; log: "ADD3" in the BUGS-batch log; decisions D-ADD3-1…11 (`docs/00` §5.1). Migration `20270110090000_add3_follow_up` (one table, and one permission row for the Owner, the Manager and the Receptionist of each branch; adds only): apply it **before** the code.
 
 **Built:** a page **Follow up** that says whom to call today and why, one line about it on the Dashboard, and one Contact window with this branch's own numbers and ready messages in Arabic and English, opened from every place where staff see a student. **Absent (n)** on a closed session and **Tell the students (n)** on a cancelled or moved one. **Contacted** with a result and a note, its history on the student's page and in the export. In a private workspace, the button for its teacher. The app sends nothing, and there is no job.
 
@@ -1641,7 +1643,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD3" in `docs/batch-BUGS-log.md`; d
 
 #### ADD4 — A report for the parent (30 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD4" in `docs/batch-BUGS-log.md`; decisions D-ADD4-1…8 (`docs/00` §5.1). No migration.
+Instructions: the FINISH-batch prompts; log: "ADD4" in the BUGS-batch log; decisions D-ADD4-1…8 (`docs/00` §5.1). No migration.
 
 **Built:** one A5 page for the parent, in Arabic or English, as a print or a picture: attendance for each class, notebook homework, and online exams with only the scores the parent could see. From a student's page at a branch, from a private student's page, for a whole class at once, and from the parent's own Performance. A comment for this report only, and a short WhatsApp text. Nothing is stored except one audit row with ids and dates.
 
@@ -1649,7 +1651,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD4" in `docs/batch-BUGS-log.md`; d
 
 #### FIX2 — Hard limits on codes, and the whole last month (30 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "FIX2" in `docs/batch-BUGS-log.md`; decisions D-FIX2-1…9 (`docs/00` §5.1). Migration `20270111090000_fix2_code_limits` (three tables, three columns, one kind of notice; adds only): apply it **before** the code.
+Instructions: the FINISH-batch prompts; log: "FIX2" in the BUGS-batch log; decisions D-FIX2-1…9 (`docs/00` §5.1). Migration `20270111090000_fix2_code_limits` (three tables, three columns, one kind of notice; adds only): apply it **before** the code.
 
 **Built:** one gate before every WhatsApp code, with a wait that grows, limits for a phone, an account, a browser, a network and all of KayEdu, and a number stopped after 3 unanswered codes. On `/admin/platform` the day's codes with their limit, and **Stop all codes**; on an account's page **Let them ask again**. Real WhatsApp keys need the two Turnstile keys, and every request for a code passes that check. The report for the parent reads from the 1st of last month.
 
@@ -1657,7 +1659,7 @@ Instructions: `docs/FINISH-batch.md`; log: "FIX2" in `docs/batch-BUGS-log.md`; d
 
 #### ADD5 — Required to enter the next session (31 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD5" in `docs/batch-BUGS-log.md`; decisions D-ADD5-1…12 (`docs/00` §5.1). Migration `20270112090000_add5_required_to_enter` (one table, two columns, one kind of notice; adds only): apply it **before** the code.
+Instructions: the FINISH-batch prompts; log: "ADD5" in the BUGS-batch log; decisions D-ADD5-1…12 (`docs/00` §5.1). Migration `20270112090000_add5_required_to_enter` (one table, two columns, one kind of notice; adds only): apply it **before** the code.
 
 **Built:** a switch on a class's online homework and exams. Whoever did not do it is pointed out when they are checked in to the class's next regular session, on the desk, the session's page, in a private workspace and by the assistant, with **Let in anyway**, **Not let in** and Cancel. The teacher sees who did it and what the door answered; the student and the parent see "Required to enter Sunday's session"; an absence after not being let in says why everywhere.
 
@@ -1665,7 +1667,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD5" in `docs/batch-BUGS-log.md`; d
 
 #### ADD6 — A teacher's private students, part 1: the wall (31 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD6" in `docs/batch-BUGS-log.md`; decisions D-ADD6-1…13 (`docs/00` §5.1). Migration `20270113090000_add6_private_students` (two tables, two columns, four enum values; adds only): apply it **before** the code. **ADD6 and ADD7 are one feature: neither goes to `main` without the other.**
+Instructions: the FINISH-batch prompts; log: "ADD6" in the BUGS-batch log; decisions D-ADD6-1…13 (`docs/00` §5.1). Migration `20270113090000_add6_private_students` (two tables, two columns, four enum values; adds only): apply it **before** the code. **ADD6 and ADD7 are one feature: neither goes to `main` without the other.**
 
 **Built:** a premium teacher asks a branch once to bring their own private students; the branch allows it in Approvals or on the teacher's page. Then the teacher adds them to their own classes and sessions by hand, from their own lists, from Excel, or by a registration link. The branch gets a name, a grade and a system, and works with them as with any other student; it never gets a phone, an email or a parent. The teacher's own copy of the contact is behind one file.
 
@@ -1673,7 +1675,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD6" in `docs/batch-BUGS-log.md`; d
 
 #### ADD7 — A teacher's private students, part 2: accounts, contact, and becoming the center's (31 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD7" in `docs/batch-BUGS-log.md`; decisions D-ADD7-1…24 (`docs/00` §5.1). Migration `20270114090000_add7_private_accounts` (one table, four columns, three indexes, two kinds of notice; adds only): apply it **before** the code. **ADD6 and ADD7 go to `main` together.**
+Instructions: the FINISH-batch prompts; log: "ADD7" in the BUGS-batch log; decisions D-ADD7-1…24 (`docs/00` §5.1). Migration `20270114090000_add7_private_accounts` (one table, four columns, three indexes, two kinds of notice; adds only): apply it **before** the code. **ADD6 and ADD7 go to `main` together.**
 
 **Built:** the number a teacher typed asks "Is this you?" and "Is this your child?" about that one record, only while everything on it is that teacher's; a parent who came that way sees that teacher's part alone. The teacher has Contact, a notice when the branch cancels or moves a session, and **My private students**, which stays theirs. The student becomes the center's own only by a contact the center gets itself, in three ways, and the teacher is not told. The Students page has filters and many-at-once actions. One test opens every page, file and action of a branch and looks for the numbers.
 
@@ -1681,7 +1683,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD7" in `docs/batch-BUGS-log.md`; d
 
 #### ADD8 — Fast attendance with names only, and a quick session (31 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "ADD8" in `docs/batch-BUGS-log.md`; decisions D-ADD8-1…12 (`docs/00` §5.1). Migration `20270115090000_add8_fast_attendance` (one table, two columns, one column that may be empty, CHECKs; adds only): apply it **before** the code.
+Instructions: the FINISH-batch prompts; log: "ADD8" in the BUGS-batch log; decisions D-ADD8-1…12 (`docs/00` §5.1). Migration `20270115090000_add8_fast_attendance` (one table, two columns, one column that may be empty, CHECKs; adds only): apply it **before** the code.
 
 **Built:** a **Fast attendance** page from the desk and from a session: one field for a name, a payment choice that stays, a list of up to 100, names from last time. The names are a group of their own on the session's page, its receipt and its prints, with the desk's own payment, void, refund and corrected method. They are in no list, search or count of students. **Quick session** makes today's one-time session in one window, also for a new teacher with a name only.
 
@@ -1689,7 +1691,7 @@ Instructions: `docs/FINISH-batch.md`; log: "ADD8" in `docs/batch-BUGS-log.md`; d
 
 #### FIX3 — One delete rule for students, and the money checks after fast attendance (31 Dec 2026)
 
-Asked for in the chat; log: "FIX3" in `docs/batch-BUGS-log.md`; decision D-FIX3-1 (`docs/00` §5.1). No migration.
+Asked for in the chat; log: "FIX3" in the BUGS-batch log; decision D-FIX3-1 (`docs/00` §5.1). No migration.
 
 **Built:** Delete on a student's own page and Delete for many are one function, with one list of what is history. **Checked:** ten older gates that ADD8 touches, the money ones first.
 
@@ -1697,7 +1699,7 @@ Asked for in the chat; log: "FIX3" in `docs/batch-BUGS-log.md`; decision D-FIX3-
 
 #### SEED — A full demo center (31 Dec 2026)
 
-Instructions: `docs/FINISH-batch.md`; log: "SEED" in `docs/batch-BUGS-log.md`; decisions D-SEED-1…10 (`docs/00` §5.1). No migration, no app code.
+Instructions: the FINISH-batch prompts; log: "SEED" in the BUGS-batch log; decisions D-SEED-1…10 (`docs/00` §5.1). No migration, no app code.
 
 **Built:** "Bright Path Center" with two branches, three months behind it and three weeks ahead, an example of every feature, and twelve accounts (`prisma/seed-data/demo/`); section 13 of `seed:verify` (`scripts/lib/demo-verify.ts`); "Demo tour" in `docs/dev-accounts.md`.
 
@@ -1705,9 +1707,15 @@ Instructions: `docs/FINISH-batch.md`; log: "SEED" in `docs/batch-BUGS-log.md`; d
 
 #### FINAL — The one full check (31 Dec 2026 to 1 Jan 2027)
 
-Instructions: `docs/FINISH-batch.md`; report: "FINAL" at the top of `docs/batch-BUGS-log.md`. It replaces BUG-FINAL. No migration.
+Instructions: the FINISH-batch prompts; report: "FINAL" at the top of `docs/batch-LAUNCH-log.md`. It replaces BUG-FINAL. No migration.
 
 **Done:** every migration, the seed with the demo center, `seed:verify`, every gate and every browser test on staging, for BUG1 to BUG10, SUB, SUB2, FULL and the FINISH batch. All of it passes (1 January 2027): 48 of 48 gates, 561 browser tests, none failing. Three small bugs of the app were fixed. Old tests were brought up to date, each with its OLD → NEW in the log. What is left before a real center is `docs/16-go-live.md`.
+
+#### TIDY — A clean project (2 Jan 2027)
+
+Instructions: `docs/LAUNCH-batch.md`; log: "TIDY" in `docs/batch-LAUNCH-log.md`; decisions D-TIDY-1…5 (`docs/00` §5.1). No migration, and nothing that works changed.
+
+**Done:** nineteen finished prompts, logs and reports left `docs/`, and five pictures that nothing used left `public/`. What was still open in them is in the backlog (entries 101 to 106) and in `docs/07` §1.1b. The order of the WhatsApp steps is corrected in `docs/14` and `docs/16`.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.
@@ -1716,8 +1724,8 @@ Instructions: `docs/FINISH-batch.md`; report: "FINAL" at the top of `docs/batch-
 **Gates:** the whole `check:*` suite green in CI — that is what this milestone is for. Export is a money/isolation surface (it can leak another centre's view of a shared person), so it has a gate of its own, `check:export` (GO4).
 
 ## M21 — Offline resilience for the reception loop: not planned
-**Not planned (founder, 27 Dec 2026).** It left this list for `05-phase-2-backlog.md` entry 93, which says why and what it would depend on. The discovery (OF0) stays in `10-offline-discovery.md` and the design's constraints in `02-architecture.md` §15.
-**OF-FIX1 (24 Dec 2026, delivered):** the double workbook sale that OF0 found (`10-offline-discovery.md` §5.7) is fixed on the online desk. Each form that sells carries a number made in the browser, stored with the sale in `OfflineMutation` (migration `20261224210000_offline_mutation_sales`). Decisions D-OF-FIX1-1…5 (`00-master-product-spec.md` §5.1); checks and what is left in `batch-OF-log.md`. That table stays: every sale and every new student uses it (BUG3).
+**Not planned (founder, 27 Dec 2026).** It left this list for `05-phase-2-backlog.md` entry 93, which says why and what it would depend on. The discovery (OF0) is in git history (the entry says how to read it), and the design's constraints are in `02-architecture.md` §15.
+**OF-FIX1 (24 Dec 2026, delivered):** the double workbook sale that OF0 found (the offline desk study §5.7) is fixed on the online desk. Each form that sells carries a number made in the browser, stored with the sale in `OfflineMutation` (migration `20261224210000_offline_mutation_sales`). Decisions D-OF-FIX1-1…5 (`00-master-product-spec.md` §5.1); checks and what is left in the OF-batch log. That table stays: every sale and every new student uses it (BUG3).
 
 ---
 

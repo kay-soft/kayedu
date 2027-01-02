@@ -2,7 +2,7 @@
 
 **For:** Kamal. **What it is for:** KayEdu sends a 6-digit code by WhatsApp to prove that a phone number belongs to the person who typed it, and to let people reset a forgotten password. The app is ready. It needs a WhatsApp sender, which only you can create at Meta.
 
-Written on 25 December 2026 from Meta's documentation of that day. Meta moves its screens often: when a button is not where this page says, search for its name in Meta Business Suite.
+Written on 25 December 2026 from Meta's documentation of that day; the order of the steps was corrected on 2 January 2027 (section 2, step 6). Meta moves its screens often: when a button is not where this page says, search for its name in Meta Business Suite.
 
 | Today | After this page |
 | --- | --- |
@@ -15,7 +15,8 @@ Written on 25 December 2026 from Meta's documentation of that day. Meta moves it
 - A **Meta Business account** (business.facebook.com) in the company's name, with you as an admin.
 - A **phone number for KayEdu** that can receive one SMS or call. It must **not** be in use in the WhatsApp or WhatsApp Business app on a phone. If it is, delete that WhatsApp account first, or use a new SIM.
 - A **payment card** on the business account. Meta does not deliver paid messages without one.
-- The company's papers (commercial register, tax card), for the business verification in step 6.
+- **KayEdu's own domain, and the website on it with the company's facts**: the legal name, the address and a way to contact you, the same as on the papers. The business verification in step 6 looks at them.
+- The company's papers (commercial register, tax card), for the same verification.
 
 ## 2. Create the sender (steps at Meta)
 
@@ -26,7 +27,15 @@ Written on 25 December 2026 from Meta's documentation of that day. Meta moves it
    - *WhatsApp Business Account ID* (needed only for the commands in section 3)
 4. **A key that does not expire.** The key on the API Setup page dies after a day. Make a lasting one: Business settings → Users → System users → Add → role Admin. Give it the app and the WhatsApp account (full control). Then Generate token → choose the app → expiry **Never** → tick `business_management`, `whatsapp_business_management` and `whatsapp_business_messaging`. Copy it once and keep it in the password manager. Never send it by chat or email.
 5. **The payment method.** WhatsApp Manager → Account tools → Payment settings (Billing Hub) → add the card.
-6. **Verify the business.** Business settings → Security Centre → Start verification. A new business may write to **250 different people a day**. After verification the limit is 2,000, and Meta raises it by itself as you use it. Do this before opening to a real center.
+6. **Verify the business. Without it there is no code at all.** Business settings → Security Centre → Start verification. An account that Meta has not verified **cannot make an authentication template**, and that is the only kind KayEdu sends. So the order is:
+   1. the domain, and the website on it with the company's facts (section 1);
+   2. the verification;
+   3. the template (section 3).
+
+   **Until then phone codes stay off**, and the site works by email: signing up, signing in and resetting a password. Leave the WhatsApp keys of section 4 empty.
+   - After verification KayEdu may write to 2,000 different people a day (250 before it), and Meta raises the number by itself as you use it.
+
+   > **Source:** the help pages of two WhatsApp providers, Vonage and 360dialog, read on 31 December 2026. Meta's own page does not say it. If Meta lets you make the template before the verification, nothing is lost: go on with section 3.
 
 ## 3. The message (template)
 
@@ -42,7 +51,7 @@ WhatsApp allows a code only through an approved **authentication** template. **M
 | Add expiration time for the code | On, **10** minutes |
 | Message validity period | 10 minutes |
 
-Create it in WhatsApp Manager → Message templates → Create template, once for each language. Wait until both say **Active**.
+**After the verification** (section 2, step 6), create it in WhatsApp Manager → Message templates → Create template, once for each language. Wait until both say **Active**.
 
 **English**, as it will look:
 

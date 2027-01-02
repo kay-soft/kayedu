@@ -260,7 +260,7 @@
 3. **A teacher's record with a history, for an account that is already somebody** (D-GO3-13). Classes, sessions, payments, refunds, payouts, workbooks and their sales, advances, ratings, student blocks and requests name the teacher by `User` id (`teacherId`, `requestedBy`, `StudentBlock.refId`, `TeacherRequestBlock.userId`). Moving them means changing `teacherId` on frozen money rows, in one transaction that no payment being recorded can slip past. The amounts would not change, but nothing in the app may write those rows today. Until then: the branch adds the teacher by email, or the teacher asks to teach there.
 4. **A brother or sister with the same phone at one branch, when first added.** The branch's own duplicate rule still refuses the second child with that number, by hand and in Excel. Adding him with no number, or another one, works. This is a rule to decide, not a merge.
 
-**Why deferred.** Earlier docs described "merge is a manual, audited admin action" as if it existed; the SYS audit found no such tool (`docs/08-system-audit.md`). The match workflow (M3, SEC-2a) already prevents most duplicates by refusing to create a second `User` for a known global email, and an `AccountClaim` (D-01) covers the sign-up case without a merge. A merge touches money-bearing history across centres (`Payment.studentProfileId`, `Settlement.teacherId`, `Payment.teacherId`) and the identity rules of CLAUDE.md rule 4, so it needs its own design — including what happens when both rows hold a profile at the same centre.
+**Why deferred.** Earlier docs described "merge is a manual, audited admin action" as if it existed; the SYS audit found no such tool. The match workflow (M3, SEC-2a) already prevents most duplicates by refusing to create a second `User` for a known global email, and an `AccountClaim` (D-01) covers the sign-up case without a merge. A merge touches money-bearing history across centres (`Payment.studentProfileId`, `Settlement.teacherId`, `Payment.teacherId`) and the identity rules of CLAUDE.md rule 4, so it needs its own design — including what happens when both rows hold a profile at the same centre.
 
 **Depends on.** A decision on conflict rules (two profiles at one centre; two Supabase logins), the verified-phone/OTP work (entry 12) for proving the merge is wanted, and the retention/erasure rule (OD-2) for the retired row.
 
@@ -886,7 +886,7 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 
 ## 93. An offline desk — not planned (founder, 27 Dec 2026)
 
-**What it is.** A reception desk that keeps checking in and taking payments without internet, and sends them when it returns (the former milestone M21 and decision OD-7). Studied in `10-offline-discovery.md`: six prompts, a second desk that runs in the browser.
+**What it is.** A reception desk that keeps checking in and taking payments without internet, and sends them when it returns (the former milestone M21 and decision OD-7). It was studied on 24 December 2026: six prompts, a second desk that runs in the browser. The study was deleted at TIDY with the other finished documents; `git show f4753363:docs/10-offline-discovery.md` prints it.
 
 **Why it is not planned.** The founder's decision of 27 Dec 2026. It is the largest single piece since the money ledger, and two desks without internet cannot see each other's payments.
 
@@ -961,6 +961,80 @@ Correcting how a teacher was paid is built, for every kind of recorded money (`d
 **Why deferred.** FINAL found it in its last hours. Changing some fifteen buttons on every side of the app would have needed most of the browser tests again. Nothing is lost or wrong in the data.
 
 **Depends on.** Nothing. Try each one; where the message is missing, use `useDepartingActionState` (`lib/ui/action-feedback.ts`, `docs/04` §14.2), and give its browser test a line that waits for the message.
+
+---
+
+## 101. Remove old code that no screen uses (BUG8, Y1, Z9)
+
+**What it is.** Code that stays only because something old, or a check, still calls it:
+- **A private workspace's old invitations and share codes:** `inviteWorkspaceStudentAgain` and `cancelWorkspaceInvitation` (`lib/db/workspace-students.ts`), `createWorkspaceShareCode` (`lib/db/workspace-share-codes.ts`). Later also the invitation card on the hub and the page `/workspace-join`. No screen makes either of them since BUG8 (D-BUG8-1).
+- `skipSessionRating` (`lib/db/ratings.ts`): rating has no Skip since Y1.
+- `searchOwnSessionStudentsTypeAheadAction` (`app/[locale]/(teacher)/teacher/sessions/actions.ts`): no page has called it since Z9.
+
+**Why deferred.** Invitations and codes that were already sent must work: a code lives 7 days, an invitation waits until it is answered. The founder was asked at BUG8 ("Needs your approval", number 5); the answer is still open.
+
+**Depends on.** The founder's yes, and about a month after the release. Count the invitations still waiting first; the card and the page go only when there are none. The seed (`w-world.ts`), `check:workspaces`, `check:assistants`, `check:security`, `check:ratings`, `bug8-cases.ts` and `e2e/workspaces.spec.ts` use these functions to make old rows, so they change in the same prompt. Some of those lines protect permissions, so they need an OLD -> NEW.
+
+---
+
+## 102. Drop the other deprecated columns after the pilot
+
+**What it is.** One list for the old columns that have no entry of their own (the others are entries 25, 32, 34, 35, 78 and 79). A later prompt that stops reading a column adds it here.
+
+| Column or table | Old since | To know before the drop |
+|---|---|---|
+| `CenterSettings.scheduleConflictPolicy`, and `DENY` of `ConflictPolicy` | Z3: a clash always warns | A new branch still writes `WARN` in it, the type is passed through the writers, and three checks set `DENY` to prove that it changes nothing. They go together |
+| `ClassGroup.maxBookingSeats`, `Session.maxBookingSeats` | BUG2 (D-BUG2-8) | Nothing reads or writes them |
+| `WorkbookCode`, its guard trigger, and `CLASS_WARN`, `CLASS_ONLY` of who can buy | AA8 (D-AA8-5) | The label of an old written-off code still reads it (`usedCodeWriteOffs`). Decide whether old sales keep their code |
+| `ExpenseCategory.name` | AA1 | Still written, with the English name |
+| `PlatformSetting.premiumMonthlyPrice` | BUG6 (D-BUG6-1) | Old audit rows describe it |
+
+**Why deferred.** Every migration only adds, so that the version on Vercel keeps working on a database that is already ahead of it. A drop is the one step that breaks it.
+
+**Depends on.** The first real center running on a build that reads none of them, and a tested backup (M20).
+
+---
+
+## 103. The roll-up's branches are chosen in two places (Z5)
+
+**What it is.** "Whole management" on Analytics works out which branches it may read, and how far back, inside its own page. The Discounts page and the payment-method corrections do the same through `resolveAnalyticsRollup` (`analytics/rollup-scope.ts`). Both are right today. One rule should have one home.
+
+**Why deferred.** `check:security` SEC-48 and `check:visibility` read the rule in the Analytics page. Moving it changes checks that protect what one branch may see of another.
+
+**Depends on.** An OLD -> NEW for those two checks. Then Analytics uses the helper.
+
+---
+
+## 104. The dashboard's Staff number leaves out accountants (DES)
+
+**What it is.** The Staff card on a branch's dashboard counts Owners, managers and receptionists. An accountant is staff too since M12, and is not counted (`app/[locale]/(center)/dashboard/page.tsx`).
+
+**Why deferred.** Found by the design review, which could not change what a page counts. Nobody picked it up after that.
+
+**Depends on.** Nothing. One line, and the same number in `seed:verify` if it checks it.
+
+---
+
+## 105. Measure the speed on Vercel, beside the database
+
+**What it is.** All measuring was done from Cairo, where each question to the database crosses the sea. Near the database most of it should not be felt, but nobody has looked. What to measure there:
+- **The student's pages:** 100 to 160 questions each (GO-FINAL).
+- **What every page asks first:** the proxy's reads (access notices, the account's state), the bell, and the list of sign-ins on `/admin/centers`.
+- **A teacher who brings 500 private students at once** (ADD6): they are saved one after another in one request, and Vercel stops a request that takes too long. Nobody is lost or added twice, and pressing again adds the rest.
+
+**Why deferred.** It needs the site and its database side by side, with real use.
+
+**Depends on.** The real site (`16-go-live.md`). If a page is slow, the biggest step left is Prisma's `relationLoadStrategy: "join"`, which asks for nested rows in one question: a preview feature and a change for every read, so it needs its own prompt. On the database, `idle_in_transaction_session_timeout` is not set: a minute or two would end a transaction that a lost connection left open. On staging one held a row for 12 minutes (23 December 2026).
+
+---
+
+## 106. The same Excel file imported twice (BUG3)
+
+**What it is.** Import from Excel finds somebody who is already there by phone or email. A row with neither is added again when the same file is imported a second time.
+
+**Why deferred.** Nothing in such a row says that it is the same person, and a name never matches anybody (`CLAUDE.md` rule 4). It was so before BUG3.
+
+**Depends on.** A decision: for example a warning, in the preview, that a student with exactly this name and grade is already here. It warns and never refuses.
 
 ---
 

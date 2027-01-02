@@ -1,6 +1,6 @@
 # KayEdu — Deploying to Vercel (DEPLOY-1)
 
-> A checklist for connecting the repo to Vercel. Nothing here has been run for you: no deploy, no migration, no wipe. Sources: `02-architecture.md` §16 (env inventory), `08-system-audit.md` §5, `03-build-order.md` M20.
+> A checklist for connecting the repo to Vercel. Nothing here has been run for you: no deploy, no migration, no wipe. Sources: `02-architecture.md` §16 (env inventory), the SYS audit §5, `03-build-order.md` M20.
 
 ## ⚠ Read this first
 

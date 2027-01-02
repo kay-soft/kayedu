@@ -805,7 +805,7 @@ export type SellWorkbookError =
  * "Sell anyway" any more. A codes product's sale is a quantity like a
  * workbook's (D-AA8-5): no code is taken or returned.
  *
- * **One form, one sale (docs/10 §5.7).** With a `mutationId` — every Server
+ * **One form, one sale (D-OF-FIX1).** With a `mutationId` — every Server
  * Action passes the form's — the same form sent again answers with the sale it
  * already recorded, before any check above, and writes nothing.
  */

@@ -1,6 +1,6 @@
 /**
  * `npm run perf:db` — DB round trips and time per request, as the owner
- * (docs/08-system-audit.md §4.6.2).
+ * (docs/02 §14).
  *
  * Starts its own `next dev` with `KAYEDU_DB_STATS=1` (lib/db/client.ts prints
  * one `[kayedu:db] <ms>ms <sql>` line per statement), loads each route twice

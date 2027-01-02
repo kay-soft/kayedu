@@ -122,7 +122,7 @@ export default async function SessionsPage({
 
   // R5 — "New session" (an extra session on a class, or a one-time one).
   // Only loaded for who may create one; the action re-checks regardless. Its
-  // reads go out with the list's own, not after them (docs/08 §4.6.2).
+  // reads go out with the list's own, not after them (docs/02 §14).
   const canCreate = ctxCan(ctx, "session.manage");
 
   const [rows, teachers, systems, grades, subjects, classes, revenue, newSession] = await Promise.all([

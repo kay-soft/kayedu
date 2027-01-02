@@ -139,7 +139,7 @@ export async function workspaceSellWorkbookAction(
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, mutationId } =
     parsed.data;
-  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  // One form, one sale (D-OF-FIX1): never sold without the form's number.
   if (!mutationId) return { error: "formOutdated" };
   const result = await workspaceSellWorkbook(prisma, actor, workspaceId, {
     workbookId,

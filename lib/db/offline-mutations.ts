@@ -8,7 +8,7 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import type { WorkbookBuyer } from "./workbooks.ts";
 
 /**
- * **One form, one write** (docs/10 §5.2, §5.7) — the one reader and writer of
+ * **One form, one write** (D-OF-FIX1) — the one reader and writer of
  * `OfflineMutation`. A form carries a number the browser made when it opened.
  * The writer that serves it:
  *

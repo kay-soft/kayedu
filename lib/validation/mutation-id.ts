@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The number a form carries (docs/10 §5.2, §5.7): a UUID the browser makes
+ * The number a form carries (D-OF-FIX1): a UUID the browser makes
  * when the form opens (`MutationIdField`), posted with it. The server records
  * it with the write, so the same form sent again gets the earlier result.
  */

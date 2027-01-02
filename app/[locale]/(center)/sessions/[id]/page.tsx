@@ -355,7 +355,7 @@ export default async function SessionDetailPage({
 
   // An absence streak is per class; a one-time session (R5) belongs to none.
   // The streaks and the add-student search both need only the roster, so they
-  // share one stage (docs/08 §4.6.2).
+  // share one stage (docs/02 §14).
   const streakClassId = session.classGroupId;
   // Not offered to add: the roster, and (Z4) anyone enrolled in the class now —
   // a student who joined after this session started is enrolled, not a drop-in.

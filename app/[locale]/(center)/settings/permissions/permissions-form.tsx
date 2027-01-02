@@ -24,7 +24,7 @@ function actionMessageKey(action: Permission): string {
  * once (below), so the table and the phone cards can never disagree. Each had
  * rendered its own uncontrolled, named checkbox — and a CSS-hidden checkbox
  * still submits, so unticking the visible copy left the hidden one posting
- * "on" and every revoke was silently dropped (DES, docs/09 §3a F6).
+ * "on" and every revoke was silently dropped (DES).
  */
 function Cell({
   role,

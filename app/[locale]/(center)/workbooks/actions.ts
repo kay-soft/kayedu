@@ -219,7 +219,7 @@ export async function sellWorkbookAction(
     sessionId,
     mutationId,
   } = parsed.data;
-  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  // One form, one sale (D-OF-FIX1): never sold without the form's number.
   if (!mutationId) return { error: "formOutdated" };
 
   if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId, mutationId });

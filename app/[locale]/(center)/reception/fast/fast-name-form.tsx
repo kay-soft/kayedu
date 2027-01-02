@@ -28,7 +28,7 @@ import { MUTATION_ID_FIELD } from "@/lib/validation/mutation-id";
 
 /** Names on their way to the session, or refused and waiting for a word from the desk. */
 type Batch = {
-  /** The number of this send: sent again, it adds its names once (docs/10 §5.7). */
+  /** The number of this send: sent again, it adds its names once (D-OF-FIX1). */
   formId: string;
   names: string[];
   /** As chosen when they were typed: the next person may pay another way. "" = Not paid. */

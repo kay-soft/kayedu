@@ -3265,7 +3265,7 @@ model WorkbookSale {
   @@index([centerId, teacherId])
 }
 
-/** What a recorded form did (docs/10 §5.2). OF3 and OF4 add the other kinds. */
+/** What a recorded form did (D-OF-FIX1). OF3 and OF4 add the other kinds. */
 enum OfflineMutationKind {
   SALE
   TEACHER_PAYMENT // UI1: Pay teacher on a workbook
@@ -3274,7 +3274,7 @@ enum OfflineMutationKind {
 }
 
 /**
- * **One form, one write** (docs/10 §5.2, §5.7). A form the browser opened
+ * **One form, one write** (D-OF-FIX1). A form the browser opened
  * carries a number the browser made; the write it asked for records that
  * number here on the **same transaction**, so the same form sent again (the
  * answer was lost, Retry) finds this row and gets the earlier result instead

@@ -80,7 +80,7 @@ export async function assistantWorkspaceSellWorkbookAction(
   const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, mutationId } =
     parsed.data;
   if (!sessionId) return FORBIDDEN;
-  // One form, one sale (docs/10 §5.7): never sold without the form's number.
+  // One form, one sale (D-OF-FIX1): never sold without the form's number.
   if (!mutationId) return { error: "formOutdated" };
 
   const scope = await assistantActionScope(teacherId);

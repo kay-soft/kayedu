@@ -4,7 +4,8 @@
  * an empty state, or a card whose figure is 0.
  *
  * A page whose list is drawn in the browser (a client component) hides its empty
- * state from this: `docs/batch-BUGS-log.md`, SEED, names them.
+ * state from this: for the reception cards, the Schedule, the catalog and the
+ * rosters, the list the page was sent is checked instead (`demo-verify.ts`).
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";

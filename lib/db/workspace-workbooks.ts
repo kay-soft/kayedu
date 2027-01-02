@@ -210,7 +210,7 @@ export type WorkspaceSaleResult =
  * row if they have one; without one, a sale from the product's own page (the
  * owner only). An assistant always sells at a session within their window.
  * The same form sent again (`mutationId`) answers with the sale it already
- * recorded (docs/10 §5.7) — to whoever may still sell here.
+ * recorded (D-OF-FIX1) — to whoever may still sell here.
  */
 export async function workspaceSellWorkbook(
   db: PrismaClient,

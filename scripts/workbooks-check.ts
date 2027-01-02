@@ -64,7 +64,7 @@
  *     workspace product always settled at a 0 cut; the period (30 days,
  *     custom); the Sales tab's buyers (the teacher's students named, others
  *     not, a branch walk-in's typed name never); no settlement read.
- * One form, one sale (docs/10 §5.7) adds section 15:
+ * One form, one sale (D-OF-FIX1) adds section 15:
  * 15. the same form sent again, and several times at the same moment — the
  *     desk's check-in, enrol and check in, the Sell dialog, a workspace's Sell
  *     and Record payment — is one sale, and every answer is that sale, also
@@ -1686,7 +1686,7 @@ async function teacherViewSection(f: { centerA: Row; manager: Row; desk: Row; te
   );
 }
 
-// ── 15. One form, one sale (docs/10 §5.7) ─────────────────────────────────────
+// ── 15. One form, one sale (D-OF-FIX1) ─────────────────────────────────────
 
 async function formNumberSection(f: {
   centerA: Row;

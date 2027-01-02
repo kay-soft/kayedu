@@ -563,7 +563,7 @@ async function main() {
       (await prisma.notification.count({ where: { userId: identity.user.id } })) === 0 &&
       (await prisma.auditLog.count({ where: { action: "account.link", entityId: victimId } })) === 0;
 
-    // 1. The attack, as docs/12 describes it, on a teacher: centre B adds the
+    // 1. The attack, as UI1's security check found it, on a teacher: centre B adds the
     //    person by email, types its own phone (or email) on its record, signs up.
     const attack = async (tag: string, own: { phone?: string; email?: string }) => {
       const victim = await person(tag);

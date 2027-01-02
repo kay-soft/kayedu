@@ -7,7 +7,7 @@
 
 > Today's site runs on the **dev database with demo people**. It never becomes the real one. The real one is a new, empty project (step 3).
 
-**These can start now, because other people need time:** the lawyer (step 12), the Meta business verification (step 10), the domain (step 1).
+**These can start now, because other people need time:** the lawyer (step 12), the company's five facts (step 12) and the domain (step 1). The Meta business verification (step 10) takes time too, and comes right after the domain and a website that shows the company's facts.
 
 ## What is still missing, in order (1 January 2027)
 
@@ -32,7 +32,7 @@ No step below is known to be finished except 0b. None of the rest is programming
   - **Proof:** a signed paper. It says who owns the data, and what happens to it when a center leaves.
 - [ ] **0b. The tested code is on `main`.** Who: **Kayyali**.
   - Everything up to SEED is on `main` since 31 December 2026. **Still to do: commit and merge FINAL's own fixes.** FINAL ended on 1 January 2027 with every check passing; it fixed three small bugs and no money bug was found.
-  - **Proof:** FINAL is green in `docs/batch-BUGS-log.md`, and `git log origin/main` shows its commit.
+  - **Proof:** FINAL is green in `docs/batch-LAUNCH-log.md`, and `git log origin/main` shows its commit.
 
 ## B. The base
 
@@ -74,6 +74,8 @@ No step below is known to be finished except 0b. None of the rest is programming
   - You can try it on the Vercel address before there is a domain: `docs/14` §9. On this day, add the real domain to the same widget.
   - **Proof:** sign-in shows the Cloudflare box and works, in both languages, on a phone too.
 - [ ] **10. WhatsApp codes.** Who: **Kamal** at Meta, then **Kayyali** on Vercel. Every step is in `docs/14-whatsapp-setup.md`.
+  - **The order at Meta:** the domain (step 1) and the website with the company's facts (from step 12), then the business verification, then the template. An account that is not verified cannot make the authentication template, which is the only kind KayEdu sends. This comes from the help pages of two WhatsApp providers (Vonage, 360dialog), read on 31 December 2026; Meta's own page does not say it.
+  - **Until then, leave the keys empty.** Phone codes stay off and the site works by email. Opening (step 17) does not have to wait for this step, but "Is this you?" and "Is this your child?" do, and so does the WhatsApp half of steps 16.4 and 16.6.
   - **Step 9 first.** With the WhatsApp keys and without the two Turnstile keys, KayEdu refuses to start.
   - After the two keys are in: set `SIGNUP_PHONE_AUTOLINK=true` and `PARENT_PHONE_AUTOLINK=true`, and deploy. **Never these two without the keys.**
   - **Proof:** a code arrives on a real phone, in English and in Arabic, and `/admin/platform` counts it. **Stop all codes** there was tried once, and turned off again. The day's limit on `/admin/limits` is the one you want to pay for (1,000 a day is about $3.60).

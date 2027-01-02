@@ -484,7 +484,7 @@ export type WorkspaceRecordPaymentResult =
  * only (`workbooks.outOfStock`); any other refusal rolls the payment back
  * with it (`workbookRefused`). The sale stays a separate record (D-Y14 item 5).
  * The same form sent again (`mutationId`) answers with the payment and the
- * sales it already recorded (docs/10 §5.7).
+ * sales it already recorded (D-OF-FIX1).
  */
 export async function workspaceRecordPayment(
   db: PrismaClient,

@@ -28,7 +28,7 @@ export type RollupBranchScope = {
  * "Whole Management" (M11) — the Owner's organization roll-up for Analytics'
  * Discounts page (Z5). The same rule Analytics applies inline (its page keeps
  * its own copy: `check:security` SEC-48 and `check:visibility` read it there;
- * folding both into this helper is a later cleanup — docs/batch-Z-log.md Z5).
+ * folding both into this helper is a later cleanup — docs/05, entry 103).
  * Null outside a roll-up.
  *
  * SEC-48: every branch in the roll-up is read under **its own** rules — the

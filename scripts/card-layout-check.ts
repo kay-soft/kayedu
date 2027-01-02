@@ -461,7 +461,7 @@ async function main() {
   check("end alignment anchors at the box end in LTR", attr(textTag(styledLtr, "Mona Hassan"), "text-anchor") === "end");
   // DES: `direction="rtl"` makes the anchor logical, so the logical end is `end`
   // (it had been "start", which anchored the run at its right edge — the
-  // Arabic-card bug, docs/09 §2.0 pattern 4).
+  // Arabic-card bug, DES).
   check("end alignment anchors at the box's left edge in RTL (logical end)", attr(textTag(styledRtl, "Mona Hassan"), "text-anchor") === "end");
 
   const aligned = (align: string, dir: "ltr" | "rtl") =>

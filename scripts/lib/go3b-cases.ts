@@ -1,8 +1,8 @@
 /**
  * GO3B's cases (D-GO3B): a parent link made by a branch opens only that branch.
  * `proveItFirstCases` are the five of the prompt's PROVE IT FIRST, written before
- * the fix and run on the unchanged code (the results are in
- * docs/batch-GO-log.md); `check:isolation` runs them with what one branch may
+ * the fix and run on the unchanged code (all of them
+ * worked there); `check:isolation` runs them with what one branch may
  * learn about another (`parentIsolationCases`), and `check:parent` the rest
  * (`parentBranchCases`).
  */

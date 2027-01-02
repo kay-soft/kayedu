@@ -16,7 +16,7 @@ export function newMutationId(): string {
 }
 
 /**
- * The number of an opened form (docs/10 §5.7), posted with it. Made once, in
+ * The number of an opened form (D-OF-FIX1), posted with it. Made once, in
  * the browser, when the form mounts, and kept until it closes: Retry, or the
  * button pressed again after a lost answer, sends the same number, and the
  * server answers with what that form already recorded. A form opened again is

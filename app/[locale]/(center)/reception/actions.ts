@@ -87,7 +87,7 @@ import { studentFactsInclude, type StudentFacts } from "@/lib/student-facts";
  * written (`requiredNotDone`): Let in anyway, or Not let in. A question that is
  * late or fails is not asked, so it never stops the queue.
  *
- * **The same form sent again (docs/10 §5.7).** When an answer is lost on the
+ * **The same form sent again (D-OF-FIX1).** When an answer is lost on the
  * network the desk sends the same form again. The roster row and the payment
  * are unique in the database; a workbook sale is not, so the form carries a
  * number, recorded with its sales. A form whose number is there gets the

@@ -102,7 +102,7 @@ export default async function StudentDetailPage({
   const hasStorage = storageConfigured();
 
   // Everything that needs only the student row goes out together — the card
-  // and the lists — rather than one stage after another (docs/08 §4.6.2).
+  // and the lists — rather than one stage after another (docs/02 §14).
   const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, newNumber, slip, contacts, privateOf, sameName] =
     await Promise.all([
       db.grades.list(),
